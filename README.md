@@ -10,11 +10,11 @@
 **MetaForge** adalah *mobile multiplatform* draft advisor untuk *Mobile Legends: Bang Bang*. Aplikasi ini memberi rekomendasi **ban & pick** secara real-time berdasarkan data meta terkini (tier, counter, synergy, lane) sehingga pemain tidak perlu menghafal 120+ hero saat sesi draft 30 detik.
 
 ## Features
-- **Draft Simulator** — fase ban & pick 5v5 dengan snake order (1-2-2-2-2-1), tier-aware ban count (Epic=3, Legend=4, Mythic=5).
+- **Draft Simulator** — fase ban & pick 5v5 dengan snake order (1-2-2-2-2-1), tier-aware ban count (Epic=3, Legend=4, Mythic=5). Tiap langkah bisa di-undo dan draft tetap tersimpan kalau aplikasi ditutup di tengah game.
 - **Smart Recommendations** — ban & pick suggestions per lane preferensi, dengan bonus counter (+20) dan synergy (+10).
 - **Click-to-Apply** — tap kartu rekomendasi langsung mengisi slot ban/pick yang sesuai (lane↔slot mapping untuk Solo/Duo/Trio, named slot untuk Squad).
-- **Hero Encyclopedia & Tier List** — 100+ hero dengan filter lane, halaman detail (win rate / pick rate / ban rate per rank, matchups).
-- **Offline-First** — hero meta di-cache di DataStore; aplikasi tetap jalan tanpa internet.
+- **Hero Encyclopedia & Tier List** — 134 hero dengan filter lane, pilihan rank (Epic sampai Mythical Glory) dan periode (3/7/30 hari). Halaman detail menampilkan grafik 30 hari, statistik di tiap rank, dan matchup yang terukur.
+- **Offline-First** — data terakhir disimpan di HP. Saat pertama kali dibuka tanpa internet, aplikasi memakai snapshot statistik asli yang ikut di dalam APK.
 - **Dark/Light Mode** + version display di Settings.
 
 ## Tech Stack
@@ -35,14 +35,18 @@ Detail lengkap di [§6 Arsitektur Proyek](#6-arsitektur-proyek).
 2. Buka di Android Studio Hedgehog (atau lebih baru), JDK 17, SDK API 35.
 3. Run di device/emulator: `./gradlew :composeApp:installDebug`
 
-Build release APK: lihat [§9 Build Release APK](#9-build-release-apk).
+Build release APK: lihat [§8 Build Release APK](#build-release-apk).
 
 ## Download
-- **Latest Release APK:** _(diisi setelah upload ke GitHub Release / e-learning)_
-- **Demo script:** [DEMO_SCRIPT.md](DEMO_SCRIPT.md)
+- **Latest Release APK:** [GitHub Releases](https://github.com/Protoflicker/MetaForge/releases/latest)
+- Versi 1.1.0 memakai signing key baru. Kalau versi 1.0.0 masih terpasang, uninstall dulu.
 
 ## Screenshots
-_(screenshot/GIF demo ditambahkan menjelang submission — lihat juga §11–13 untuk video demo per sprint)_
+| Home | Draft | Tier list | Hero |
+|------|-------|-----------|------|
+| ![Home](docs/screenshots/home.jpg) | ![Draft](docs/screenshots/draft.jpg) | ![Tier list](docs/screenshots/tiers.jpg) | ![Hero](docs/screenshots/hero.jpg) |
+
+Video demo per sprint ada di §9–12.
 
 ---
 
@@ -69,15 +73,22 @@ _(screenshot/GIF demo ditambahkan menjelang submission — lihat juga §11–13 
 
 ## 4. API & Endpoints
 
-### 4.1 MLBB Hero Positions API
-> **Source:** https://mlbb.rone.dev/  
-> **Auth:** None (public API)
+### 4.1 Rone Arena API
+> **Source:** https://arena.rone.dev/ (dulu `mlbb.rone.dev`, domain itu sudah mati)  
+> **Auth:** None (public API)  
+> **Host kedua:** `https://arena.fastapicloud.dev/api`, dipakai kalau host pertama tidak menjawab
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `https://mlbb.rone.dev/api/heroes/positions?size=150` | Fetches all hero positions with lane data, used to populate the local SQLDelight hero database on every launch |
+| `GET` | `/api/heroes/rank?size=150&days={3,7,30}&rank={epic,legend,mythic,honor,glory}` | Win / pick / ban rate semua hero dan lawan terbaiknya. Dasar tier list dan rekomendasi, disimpan per rank dan periode di DataStore |
+| `GET` | `/api/heroes/positions?size=150` | Nama, lane, class, dan potret semua hero, disimpan di database SQLDelight |
+| `GET` | `/api/heroes/{id}` | Gambar besar dan cerita satu hero |
+| `GET` | `/api/heroes/{id}/counters` dan `/compatibility` | Matchup dan rekan tim yang terukur, dalam poin win rate |
+| `GET` | `/api/heroes/{id}/trends?past-days=30` | Rate harian untuk grafik 30 hari |
 
-**Response shape (simplified):**
+Ketentuan layanan: cantumkan kredit di aplikasi (ada di Home, halaman hero, dan Settings) dan maksimal 50 request per 10 detik. Aplikasi menjalankan paling banyak dua request bersamaan dan tidak mencoba ulang setelah jawaban 429.
+
+**Response shape `/heroes/positions` (simplified):**
 ```json
 {
   "data": {
@@ -92,12 +103,12 @@ _(screenshot/GIF demo ditambahkan menjelang submission — lihat juga §11–13 
 ```
 
 ### 4.2 Hero Meta JSON (GitHub)
-> **Source:** https://github.com/p3hndrx/MLBB-API  
+> **Source:** https://github.com/p3hndrx/MLBB-API (MIT)  
 > **Auth:** None (public repository)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `https://raw.githubusercontent.com/p3hndrx/MLBB-API/main/v1/hero-meta-final.json` | Fetches full hero meta data including tiers, counters, synergies, and lane assignments. Fetched on every app launch; cached in DataStore for offline use |
+| `GET` | `https://raw.githubusercontent.com/p3hndrx/MLBB-API/main/v1/hero-meta-final.json` | Class, speciality, counters, and synergies. Fetched at most once a day; only the parts the app reads (60 KB of 1 MB) are cached in DataStore |
 
 **Response shape (simplified):**
 ```json
@@ -119,13 +130,23 @@ _(screenshot/GIF demo ditambahkan menjelang submission — lihat juga §11–13 
 
 ## 5. Fitur Utama
 
+### Versi 1.1.0 (setelah UAS)
+* **Statistik asli lagi:** domain `mlbb.rone.dev` sudah mati, jadi versi 1.0.0 tidak mendapat statistik baru lagi. Versi ini memakai alamat baru dari layanan yang sama (lihat §4.1) dan tidak pernah mengarang angka: yang tidak diketahui ditampilkan sebagai "–".
+* **Desain baru, "tempered steel":** warna tier adalah warna baja saat ditempa, dari kuning jerami (SS) sampai abu-abu (D). Potret hero dipotong miring mengikuti sudut logo. Font: Grenze Gotisch dan Saira.
+* **Draft di satu layar:** daftar *Suggested* dan *All heroes* ada di bawah papan draft, lengkap dengan filter lane dan pencarian nama. Ada undo, lompat ke fase pick walau ban belum penuh, dan ringkasan matchup setelah draft selesai. Draft disimpan tiap langkah.
+* **Tier list:** pilih rank dan periode, urutkan menurut win / ban / pick rate.
+* **Halaman hero:** gambar besar, peringkat, grafik 30 hari, statistik di tiap rank, serta *Beats / Loses to / Works with* dengan selisih win rate yang terukur.
+* **Home:** hero terkuat tiap lane di peta Land of Dawn dan tombol untuk melanjutkan draft yang belum selesai.
+* **Landscape, tablet, dan huruf besar** punya tata letak sendiri. Tombol Back menutup panel atau pencarian dulu, baru layarnya.
+* **Lebih ringan:** potret 25 KB per hero (sebelumnya 280 KB), APK 4 MB (sebelumnya 21 MB).
+
 ### Sprint 5: Final Preparation
 * **Click-to-apply recommendations:** Kartu di panel **BAN SUGGESTIONS** dan **PICK • [LANE]** sekarang bisa di-tap langsung — hero terisi ke slot yang sesuai (mapping pick-position ↔ preferred-lane untuk Solo/Duo/Trio, named slot untuk Squad). Tidak perlu lagi navigasi ke hero picker untuk eksekusi rekomendasi.
 * **Squad recommendation auto-refresh:** Group "Slot N" yang slotnya sudah terisi langsung hilang dari panel, dan group sisa di-rebuild dengan `coveredLanes` terbaru — sebelumnya rekomendasi slot yang sudah terisi tetap nempel (bug pre-Sprint 5).
 * **Versi build ditampilkan di Settings → ABOUT** (`AppInfo` expect/actual: Android `BuildConfig.VERSION_NAME`, iOS `CFBundleShortVersionString`).
-* **Release signing setup:** `signingConfigs.release` membaca keystore via `local.properties` / env vars (`METAFORGE_STORE_FILE`, `METAFORGE_STORE_PASSWORD`, `METAFORGE_KEY_ALIAS`, `METAFORGE_KEY_PASSWORD`); fallback ke debug signing jika tidak dikonfigurasi sehingga CI tetap hijau. Lihat [§9 Build Release APK](#9-build-release-apk).
+* **Release signing setup:** `signingConfigs.release` membaca keystore via `local.properties` / env vars (`METAFORGE_STORE_FILE`, `METAFORGE_STORE_PASSWORD`, `METAFORGE_KEY_ALIAS`, `METAFORGE_KEY_PASSWORD`); fallback ke debug signing jika tidak dikonfigurasi sehingga CI tetap hijau. Lihat [§8 Build Release APK](#build-release-apk).
 * **CI hijau lagi:** `compileDebugUnitTestKotlinAndroid` / `compileReleaseUnitTestKotlinAndroid` sempat gagal karena signature `HeroMetaService(jsonLoader, rankDataLoader)` belum disinkron di test helper — diperbaiki + tier-driven fixtures deterministik.
-* **DEMO_SCRIPT.md:** Script demo 10–12 menit (intro → live demo per fitur → technical highlights → backup plan + pre-flight checklist) — lihat [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+* **DEMO_SCRIPT.md:** Script demo 10–12 menit (intro → live demo per fitur → technical highlights → backup plan + pre-flight checklist).
 
 ### Sprint 4: Polish & Testing
 * **Target Tier  Ban Count Dinamis:** Epic (3 ban/tim), Legend (4 ban/tim), Mythic (5 ban/tim). UI ban-row otomatis menyesuaikan jumlah slot yang aktif.
@@ -165,7 +186,7 @@ _(screenshot/GIF demo ditambahkan menjelang submission — lihat juga §11–13 
 
 ### Sprint 3: Advanced Features
 * **Remote Hero Meta Fetch:** Data hero di-fetch dari GitHub Raw API (`hero-meta-final.json`) setiap kali aplikasi dibuka. Data di-cache di DataStore sehingga tetap tersedia saat offline.
-* **Dual API Integration:** Hero list (posisi & lane) dari `mlbb.rone.dev`, data tier/counter/sinergi dari GitHub MLBB-API.
+* **Dual API Integration:** Hero list (posisi & lane) dari `mlbb.rone.dev` (sekarang `arena.rone.dev`), data tier/counter/sinergi dari GitHub MLBB-API.
 * **Offline Support (Network-First + Cache Fallback):** Banner offline muncul otomatis saat koneksi terputus dan dapat di-dismiss. Hero meta tetap tersedia dari cache DataStore.
 * **Hero Tier List & Encyclopedia:** 100+ hero dikelompokkan ke Tier SS/S/A/B/C/D berdasarkan data meta. Halaman detail menampilkan statistik win rate/pick rate/ban rate per rank + tab Matchups (counters, weak against, synergies).
 * **Dual Suggestions:** Ban suggestions (muncul saat fase ban, berdasarkan tier + ban rate + lane pilihan) dan Pick suggestions (muncul saat giliran pick user, berdasarkan counter/synergy/lane).
@@ -190,9 +211,9 @@ _(screenshot/GIF demo ditambahkan menjelang submission — lihat juga §11–13 
 flowchart TD
     UI["UI Layer<br/>(Compose Multiplatform Screens)"]
     VM["ViewModel + Sealed UiState<br/>(StateFlow / Turbine-tested)"]
-    REPO["Repository<br/>(DraftRepository, HeroMetaService)"]
-    LOCAL["Local<br/>SQLDelight DB + DataStore cache"]
-    REMOTE["Remote<br/>Ktor → mlbb.rone.dev + GitHub raw JSON"]
+    REPO["Repository<br/>(DraftRepository, HeroStatsRepository,<br/>HeroMetaService)"]
+    LOCAL["Local<br/>SQLDelight DB + DataStore cache<br/>+ snapshot di dalam APK"]
+    REMOTE["Remote<br/>Ktor → arena.rone.dev + GitHub raw JSON"]
 
     UI --> VM
     VM --> REPO
@@ -202,9 +223,10 @@ flowchart TD
 ```
 
 UI hanya bicara dengan ViewModel; ViewModel hanya bicara dengan Repository.
-Repository menyembunyikan dual-source data (network-first, cache fallback) —
-saat offline, `HeroMetaService` mengambil JSON dari DataStore cache dan UI tetap
-hidup. DI di-wire lewat Koin di `commonMain`, dengan modul Android & iOS spesifik
+Repository menyembunyikan asal data: yang tersimpan langsung ditampilkan, data baru
+menyusul lewat `HeroSync` (paling cepat tiap 15 menit), dan `HeroMetaService.version`
+memberi tahu layar untuk membaca ulang. Tanpa cache dan tanpa internet, data diambil
+dari `composeResources/files/heroes.json`. DI di-wire lewat Koin di `commonMain`, dengan modul Android & iOS spesifik
 untuk SQLDelight driver, DataStore, dan ConnectivityObserver.
 
 ### 6.2 Source layout
@@ -212,14 +234,15 @@ untuk SQLDelight driver, DataStore, dan ConnectivityObserver.
 composeApp/src/
 ├── commonMain/
 │   ├── data/
-│   │   ├── local/          # SQLDelight DB, HeroMetaService, DataStore prefs
+│   │   ├── local/          # SQLDelight DB, HeroMetaService, HeroSnapshot, DataStore prefs
 │   │   ├── remote/         # HeroMetaFetcher (GitHub), MLBBApiService
-│   │   └── repository/     # DraftRepositoryImpl
+│   │   └── repository/     # DraftRepositoryImpl, HeroStatsRepositoryImpl, HeroSync
 │   ├── domain/
-│   │   ├── model/          # Hero, DraftState, HeroMetaEntry, HeroTier, HeroLane
-│   │   ├── repository/     # DraftRepository interface
+│   │   ├── model/          # Hero, DraftState, DraftPlan, HeroMetaEntry, HeroTier, HeroLane
+│   │   ├── repository/     # DraftRepository, HeroStatsRepository interfaces
 │   │   └── usecase/        # NoteUseCases
 │   └── presentation/
+│       ├── components/     # Blade (skala tier), HeroCut, RateCurve, tombol, judul
 │       ├── screens/        # Home, DraftSetup, DraftArena, HeroList, HeroInfo, Settings
 │       ├── navigation/     # AppNavHost, Routes, BottomNavItem
 │       └── theme/          # MetaForgeTheme
@@ -241,6 +264,7 @@ composeApp/src/
 | W14  Sprint 4: Polish & Testing | ✅ Done | Tierban count, party multi-select, squad meta-first, lane-agnostic bans, live data label, 25 unit tests + 8 UI tests, 77% coverage |
 | W15  Sprint 5: Final Preparation | ✅ Done | Click-to-apply recommendations, Squad recommendation auto-refresh, release-signing template, version display in Settings, DEMO_SCRIPT.md, Mermaid architecture diagram, CI re-greened |
 | W16  UAS: Final Demo Day | ✅ Done | Presentation |
+| Setelah UAS: v1.1.0 | ✅ Done | Alamat baru API statistik, desain baru semua layar, draft tersimpan + undo, halaman hero dengan grafik, 127 unit tests |
 
 ---
 
@@ -259,22 +283,36 @@ composeApp/src/
 ### Unit Tests (JVM  no device needed)
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
-# Expected: 25 tests, 0 failures (DraftViewModelTest × 9, DraftRepositoryTest × 14,
-#           DraftSetupViewModelTest × 11, LastFetchFormatterTest × 3 = 37 total)
+# Expected: 127 tests, 0 failures
 ```
+*Tests cover: draft state & snake order, whole drafts with undo, suggestions, setup, tier list, hero page, hero search, API host fallback, merged hero list, stored figures, sync throttle, saved draft, formatters.*
 
 ### UI Tests / Instrumented Tests (requires connected Android device or emulator)
 ```bash
 ./gradlew :composeApp:connectedDebugAndroidTest
 ```
-*Tests cover: DraftSetupScreen tier chips, ban-count label, START gate, Squad mode, party size flow.*
+*9 tests cover: DraftSetupScreen tier chips, ban-count label, start gate, Squad mode, party size flow, pick numbers per side.*
 
 ### Coverage Report
 ```bash
 ./gradlew :composeApp:jacocoTestReport
 # Open: composeApp/build/reports/jacoco/jacocoTestReport/html/index.html
-# Result: 77% instructions / 70% branches (business logic scope)
+# Result: 82% instruction, 71% branch (business logic scope)
 ```
+
+### Build Release APK
+Isi keystore di `local.properties` (tidak ikut ke git), lalu build:
+```properties
+METAFORGE_STORE_FILE=/path/to/metaforge.jks
+METAFORGE_STORE_PASSWORD=...
+METAFORGE_KEY_ALIAS=metaforge
+METAFORGE_KEY_PASSWORD=...
+```
+```bash
+./gradlew :composeApp:assembleRelease
+# Output: composeApp/build/outputs/apk/release/composeApp-release.apk
+```
+Tanpa keystore, release build ditandatangani dengan debug key. APK dengan key yang berbeda tidak bisa dipasang sebagai update, jadi simpan keystore yang sama untuk rilis berikutnya.
 
 ---
 
@@ -293,3 +331,9 @@ https://github.com/user-attachments/assets/b6b57d58-611c-4bd5-b2cd-db5b958d253a
 ## 12. Video Demo Final
 
 https://youtu.be/QGxr8H4F5jo
+
+## 13. Kredit & Lisensi
+* Statistik: data from [Rone Arena API](https://arena.rone.dev). Game data © Moonton.
+* Counter, synergy, dan speciality: [p3hndrx/MLBB-API](https://github.com/p3hndrx/MLBB-API), MIT License.
+* Font: [Grenze Gotisch](https://github.com/Omnibus-Type/Grenze-Gotisch) dan [Saira](https://github.com/Omnibus-Type/Saira), SIL Open Font License 1.1. Teks lisensinya ada di aplikasi, di Settings.
+* MetaForge adalah proyek penggemar dan tidak terhubung dengan Moonton.
