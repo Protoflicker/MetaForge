@@ -13,9 +13,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * UI test — Target Tier affects the ban-count label displayed in the header.
+ * UI test — the chosen rank affects the ban-count label displayed beside it.
  *
- * Epic = 3 BANS / TEAM, Legend = 4 BANS / TEAM, Mythic = 5 BANS / TEAM.
+ * Epic = 3 bans per team, Legend = 4 bans per team, Mythic = 5 bans per team.
  * This verifies that the business rule from [DraftSetupUiState.banCountPerSide]
  * is correctly surfaced in the UI when the user switches tiers.
  */
@@ -41,20 +41,20 @@ class DraftSetupTierTest {
     fun epic_tier_shows_3_bans_label() {
         setScreen()
         rule.onNodeWithText("Epic").performClick()
-        rule.onNodeWithText("3 BANS / TEAM", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("3 bans per team").assertIsDisplayed()
     }
 
     @Test
     fun legend_tier_shows_4_bans_label() {
         setScreen()
         rule.onNodeWithText("Legend").performClick()
-        rule.onNodeWithText("4 BANS / TEAM", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("4 bans per team").assertIsDisplayed()
     }
 
     @Test
     fun mythic_tier_shows_5_bans_label_by_default() {
         setScreen()
         // Mythic is the default rank — label shows 5 bans without clicking
-        rule.onNodeWithText("5 BANS / TEAM", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("5 bans per team").assertIsDisplayed()
     }
 }

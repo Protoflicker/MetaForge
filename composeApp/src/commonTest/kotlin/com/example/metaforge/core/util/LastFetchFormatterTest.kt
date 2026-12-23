@@ -41,4 +41,18 @@ class LastFetchFormatterTest {
         assertEquals(2, out.split(" ").first().length,
             "day must be zero-padded to two digits (got '$out')")
     }
+
+    @Test
+    fun `time of day follows the date`() {
+        val out = formatLastFetchedTime(1718452800000L)
+        assertTrue(Regex("""\d\d Jun 2024, \d\d:\d\d""").matches(out), "expected 'DD MMM YYYY, HH:MM', got $out")
+        assertEquals("—", formatLastFetchedTime(null))
+    }
+
+    @Test
+    fun `days of a curve are short`() {
+        assertEquals("22 Nov", shortDate("2026-11-22"))
+        assertEquals("5 Jan", shortDate("2026-01-05"))
+        assertEquals("yesterday", shortDate("yesterday"), "text that is no date stays as it is")
+    }
 }

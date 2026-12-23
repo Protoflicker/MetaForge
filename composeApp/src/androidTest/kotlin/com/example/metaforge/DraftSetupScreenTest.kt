@@ -4,8 +4,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.metaforge.presentation.screens.draft_setup.DraftSetupScreen
 import com.example.metaforge.presentation.screens.draft_setup.DraftSetupViewModel
@@ -22,8 +24,8 @@ import org.junit.runner.RunWith
  * on visible text nodes to cover three critical flows:
  *
  * 1. All tier + party chips render on first load.
- * 2. START is disabled until the user makes the required selections.
- * 3. Squad mode hides the per-slot pick/lane sections.
+ * 2. The draft can't start until the user makes the required selections.
+ * 3. Squad mode hides the pick and lane sections.
  */
 @RunWith(AndroidJUnit4::class)
 class DraftSetupScreenTest {
@@ -48,7 +50,7 @@ class DraftSetupScreenTest {
     /**
      * All three tier chips (Epic / Legend / Mythic) and all four party-size
      * chips (Solo / Duo / Trio / Squad) must be visible on screen when the
-     * user first opens Draft Configuration.
+     * user first opens "New draft".
      */
     @Test
     fun draft_setup_shows_all_tier_and_party_chips() {
@@ -66,55 +68,54 @@ class DraftSetupScreenTest {
         rule.onNodeWithText("Squad").assertIsDisplayed()
     }
 
-    // ─── Test 2: START disabled → enabled (Solo critical flow) ───────────────
+    // ─── Test 2: button disabled → enabled (Solo critical flow) ──────────────
 
     /**
-     * With Solo selected, the user MUST choose exactly 1 pick slot AND 1
-     * preferred lane before START SIMULATOR becomes enabled. Verifies the
-     * canStart gate that prevents an accidental empty-selection launch.
+     * With Solo selected, the user MUST choose exactly 1 pick AND 1 lane
+     * before "Start the draft" becomes enabled. Verifies the canStart gate
+     * that prevents an accidental empty-selection launch.
      */
     @Test
-    fun start_disabled_until_solo_slot_and_lane_are_selected() {
+    fun start_disabled_until_solo_pick_and_lane_are_selected() {
         setScreen()
 
-        // Initially nothing selected → START must be disabled
-        rule.onNodeWithText("START SIMULATOR").assertIsNotEnabled()
+        // Initially nothing selected → the draft must not start
+        rule.onNodeWithText("Start the draft").assertIsNotEnabled()
 
-        // Pick a slot
-        rule.onNodeWithText("Slot 1").performClick()
+        // Choose a pick
+        rule.onNodeWithContentDescription("Pick 1").performScrollTo().performClick()
 
         // Still missing a lane → still disabled
-        rule.onNodeWithText("START SIMULATOR").assertIsNotEnabled()
+        rule.onNodeWithText("Start the draft").assertIsNotEnabled()
 
-        // Pick a lane
-        rule.onNodeWithText("Gold Lane").performClick()
+        // Choose a lane
+        rule.onNodeWithText("Gold").performScrollTo().performClick()
 
-        // Now both required selections made → START must be enabled
-        rule.onNodeWithText("START SIMULATOR").assertIsEnabled()
+        // Now both required selections made → the draft can start
+        rule.onNodeWithText("Start the draft").assertIsEnabled()
     }
 
-    // ─── Test 3: Squad hides pick-order and preferred-lane sections ──────────
+    // ─── Test 3: Squad hides the pick and lane sections ──────────────────────
 
     /**
-     * Squad mode (party = 5) hides sections 4 (pick order) and 5 (preferred
-     * lane) because recommendations cover all ally slots automatically.
-     * Instead, a Squad-mode info card is displayed.
+     * Squad mode (party = 5) hides the picks and lanes because suggestions
+     * cover all ally slots automatically. Instead, a line says so.
      */
     @Test
-    fun squad_hides_pick_order_and_preferred_lane_sections() {
+    fun squad_hides_pick_and_lane_sections() {
         setScreen()
 
         rule.onNodeWithText("Squad").performClick()
 
-        // Slot radio buttons must not exist
-        rule.onNodeWithText("Slot 1").assertDoesNotExist()
-        rule.onNodeWithText("Slot 2").assertDoesNotExist()
+        // Picks must not exist
+        rule.onNodeWithContentDescription("Pick 1").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Pick 4").assertDoesNotExist()
 
-        // Lane radio buttons must not exist
-        rule.onNodeWithText("Gold Lane").assertDoesNotExist()
+        // Lanes must not exist
+        rule.onNodeWithText("Gold").assertDoesNotExist()
         rule.onNodeWithText("Jungle").assertDoesNotExist()
 
-        // Squad info card should be visible instead
-        rule.onNodeWithText("Squad mode", substring = true).assertIsDisplayed()
+        // The Squad line should be visible instead
+        rule.onNodeWithText("All five picks are yours", substring = true).performScrollTo().assertIsDisplayed()
     }
 }

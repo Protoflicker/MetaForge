@@ -97,6 +97,7 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.turbine)
+            implementation(libs.ktor.client.mock)
         }
         
          androidMain.dependencies {
@@ -243,23 +244,33 @@ tasks.register<JacocoReport>("jacocoTestReport") {
     // Ant glob; multi-segment ones (`**/a/b/c/**`) silently no-op, so we stick
     // to the leaf folder name and prune internal noise via excludes below.
     val includePatterns = listOf(
-        "**/draft_arena/**",  // DraftViewModel + DraftUiState (Screen excluded)
-        "**/draft_setup/**",  // DraftSetupViewModel
-        "**/model/**",        // domain.model — DraftState etc.
-        "**/util/**"          // core.util — LastFetchFormatter
+        "**/draft_arena/**",       // DraftViewModel + DraftUiState (Screen excluded)
+        "**/draft_setup/**",       // DraftSetupViewModel
+        "**/home/**",              // HomeViewModel
+        "**/hero_select/**",       // HeroSelectViewModel
+        "**/hero_encyclopedia/**", // TierListViewModel
+        "**/heroselect/**",        // HeroInfoViewModel
+        "**/local/**",             // data.local — HeroMetaRepository, HeroMetaService, DraftPreferences
+        "**/repository/**",        // data.repository — DraftRepositoryImpl, HeroStatsRepositoryImpl, HeroSync
+        "**/api/**",               // data.remote.api — MLBBApiService
+        "**/model/**",             // domain.model — DraftState etc.
+        "**/util/**"               // core.util — LastFetchFormatter, Numbers, Pictures
     )
 
     val excludePatterns = listOf(
         // UI inside the included packages
         "**/*Screen*", "**/*ScreenKt*",
-        "**/ComposableSingletons*",
+        "**/ComposableSingletons*", "**/components/**",
         // util/ noise we don't unit-test
-        "**/DatabaseDriverFactory*", "**/Extensions*",
+        "**/DatabaseDriverFactory*", "**/Extensions*", "**/Insets*", "**/BackHandler*",
+        // Needs a SQL driver, or is written by a compiler plugin
+        "**/MetaForgeDatabase*", "**/HeroEntity*", "**/HeroQueries*", "**/*\$serializer*",
+        "**/ThemePreferences*", "**/DataStoreFactory*",
         // domain.model trivial data carriers — kept untested by design
         "**/Hero.class", "**/Hero$*",
-        "**/HeroLane*", "**/HeroRecommendation*", "**/SynergyResult*",
-        // Legacy NoteAI scaffolding (lives in domain.model too)
-        "**/Note.class", "**/Note$*",
+        "**/HeroRecommendation*", "**/SynergyResult*",
+        // Legacy NoteAI scaffolding (lives in the same packages)
+        "**/Note*", "**/Gemini*", "**/AIRepository*", "**/SystemPrompts*", "**/UserPreferences*", "**/WritingStyle*",
         // Trivial DataClass
         "**/DraftSetupUiState*",
         // Generic build noise
