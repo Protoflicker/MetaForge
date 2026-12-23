@@ -2,80 +2,118 @@ package com.example.metaforge.presentation.screens.hero_encyclopedia
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.metaforge.data.local.HeroMetaRepository
-import com.example.metaforge.domain.model.*
-import kotlinx.coroutines.Dispatchers
+import com.example.metaforge.data.local.HeroMetaService
+import com.example.metaforge.data.local.datastore.DraftPreferences
+import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.HeroMetaEntry
+import com.example.metaforge.domain.model.StatsScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+
+enum class HeroSort(val label: String) { TIER("Tier"), WIN_RATE("Wins"), BAN_RATE("Banned"), PICK_RATE("Picked") }
 
 sealed interface TierListUiState {
     data object Loading : TierListUiState
     data class Ready(
+        /** Strongest first, heroes without figures at the end. */
         val heroes: List<HeroMetaEntry>,
-        val filteredHeroes: List<HeroMetaEntry>,
+        val scope: StatsScope = StatsScope(),
         val selectedLane: HeroLane? = null,
-        val selectedRole: String? = null,
-        /** Hero rank data map for per-hero stat lookups in detail screens. */
-        val rankDataMap: Map<Int, HeroRankData> = emptyMap()
-    ) : TierListUiState
+        val sort: HeroSort = HeroSort.TIER,
+        /** Figures of another rank or period are on their way. */
+        val isUpdating: Boolean = false,
+        /** Why the last switch did not work, null when it did. */
+        val notice: String? = null
+    ) : TierListUiState {
+        val filteredHeroes: List<HeroMetaEntry> = heroes
+            .filter { selectedLane == null || selectedLane in it.lanes }
+            .let { list ->
+                when (sort) {
+                    HeroSort.TIER -> list
+                    HeroSort.WIN_RATE -> list.filter { it.isRated }.sortedByDescending { it.winRate }
+                    HeroSort.BAN_RATE -> list.filter { it.isRated }.sortedByDescending { it.banRate }
+                    HeroSort.PICK_RATE -> list.filter { it.isRated }.sortedByDescending { it.pickRate }
+                }
+            }
+    }
     data class Error(val message: String) : TierListUiState
 }
 
 class TierListViewModel(
-    private val jsonLoader: suspend () -> String,
-    private val rankDataLoader: suspend () -> Map<Int, HeroRankData> = { emptyMap() }
+    private val heroMetaService: HeroMetaService,
+    private val prefs: DraftPreferences
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<TierListUiState>(TierListUiState.Loading)
     val uiState: StateFlow<TierListUiState> = _uiState.asStateFlow()
 
-    init { loadHeroes() }
+    private val attempt = MutableStateFlow(0)
+    private var switching: Job? = null
 
-    private fun loadHeroes() {
+    init {
         viewModelScope.launch {
-            _uiState.value = TierListUiState.Loading
+            combine(prefs.getStatsScope(), heroMetaService.version, attempt) { scope, _, _ -> scope }.collectLatest(::load)
+        }
+        viewModelScope.launch { quietly { heroMetaService.refresh(prefs.getStatsScope().first()) } }
+    }
+
+    private suspend fun load(scope: StatsScope) {
+        try {
+            val heroes = heroMetaService.getAllHeroes(scope)
+            _uiState.update { (it as? TierListUiState.Ready)?.copy(heroes = heroes, scope = scope) ?: TierListUiState.Ready(heroes, scope) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (_uiState.value !is TierListUiState.Ready) _uiState.value = TierListUiState.Error(e.message ?: "Failed to load hero data")
+        }
+    }
+
+    fun retry() {
+        _uiState.value = TierListUiState.Loading
+        attempt.update { it + 1 }
+    }
+
+    /** Shows one lane; the same lane again shows all of them. */
+    fun filterByLane(lane: HeroLane?) = change { it.copy(selectedLane = if (it.selectedLane == lane) null else lane) }
+
+    fun sortBy(sort: HeroSort) = change { it.copy(sort = sort) }
+
+    /**
+     * Switches to another rank or period. The figures on screen stay until the new ones are there,
+     * and when they can't be had nothing changes but [TierListUiState.Ready.notice].
+     */
+    fun showScope(scope: StatsScope) {
+        val shown = (_uiState.value as? TierListUiState.Ready)?.scope ?: return
+        switching?.cancel()
+        if (scope == shown) return change { it.copy(isUpdating = false, notice = null) }
+        switching = viewModelScope.launch {
+            change { it.copy(isUpdating = true, notice = null) }
             try {
-                val jsonString = withContext(Dispatchers.Default) { jsonLoader() }
-                val rankData = try {
-                    withContext(Dispatchers.Default) { rankDataLoader() }
-                } catch (_: Exception) { emptyMap() }
-                val heroes = withContext(Dispatchers.Default) {
-                    HeroMetaRepository.parseAndBuild(jsonString, rankData)
-                }
-                _uiState.value = TierListUiState.Ready(
-                    heroes = heroes,
-                    filteredHeroes = heroes,
-                    rankDataMap = rankData
-                )
+                heroMetaService.getAllHeroes(scope)
+                prefs.saveStatsScope(scope)
+                quietly { heroMetaService.refresh(scope) }
+                change { it.copy(isUpdating = false) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _uiState.value = TierListUiState.Error(e.message ?: "Failed to load hero data")
+                change { it.copy(isUpdating = false, notice = e.message ?: "These figures could not be loaded.") }
             }
         }
     }
 
-    fun filterByLane(lane: HeroLane?) {
-        val state = _uiState.value as? TierListUiState.Ready ?: return
-        _uiState.update {
-            state.copy(
-                selectedLane = lane,
-                filteredHeroes = if (lane == null) state.heroes
-                else state.heroes.filter { it.lanes.contains(lane) }
-            )
-        }
-    }
+    private fun change(step: (TierListUiState.Ready) -> TierListUiState.Ready) =
+        _uiState.update { if (it is TierListUiState.Ready) step(it) else it }
 
-    fun filterByRole(role: String?) {
-        val state = _uiState.value as? TierListUiState.Ready ?: return
-        _uiState.update {
-            state.copy(
-                selectedRole = role,
-                filteredHeroes = if (role == null) state.heroes
-                else state.heroes.filter { it.heroClass.contains(role, ignoreCase = true) }
-            )
-        }
+    /** For newer figures one would like to have but can do without. */
+    private suspend fun quietly(step: suspend () -> Unit) {
+        try { step() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
 }

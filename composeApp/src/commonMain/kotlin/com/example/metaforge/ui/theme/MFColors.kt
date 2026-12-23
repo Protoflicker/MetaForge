@@ -4,35 +4,75 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.example.metaforge.domain.model.HeroTier
 
 object MFThemeState {
     var isDark: Boolean by mutableStateOf(true)
 }
 
+/**
+ * Night-blue steel. Blue is the player's own side and the main action, red is the enemy.
+ * The tier colours are the ones steel takes when it is tempered; they only ever say how
+ * strong a hero is.
+ */
 object MFColors {
-    // ── Dynamic (dark/light) ──────────────────────────────────────────────────
-    val Bg         get() = if (MFThemeState.isDark) Color(0xFF08223A) else Color(0xFFEFF8FF)
-    val BgCard     get() = if (MFThemeState.isDark) Color(0xFF092B49) else Color(0xFFDCF0FF)
-    val BgElevated get() = if (MFThemeState.isDark) Color(0xFF0E3A61) else Color(0xFFC4E5FA)
-    val Primary    get() = Color(0xFF194E7D)
-    val PrimaryLt  get() = Color(0xFF2B6599)
-    val Accent     get() = if (MFThemeState.isDark) Color(0xFF4EADDF) else Color(0xFF1A6FA8)
-    val TextPrimary    get() = if (MFThemeState.isDark) Color(0xFFE8F4FD) else Color(0xFF08223A)
-    val TextSecondary  get() = if (MFThemeState.isDark) Color(0xFF8BADC5) else Color(0xFF1A4A6D)
-    val TextHint       get() = if (MFThemeState.isDark) Color(0xFF4F6E87) else Color(0xFF5A7B9A)
+    private fun pick(dark: Long, light: Long) = Color(if (MFThemeState.isDark) dark else light)
 
-    // ── Static functional ─────────────────────────────────────────────────────
-    val AllyBlue = Color(0xFF3B9FE3)
-    val EnemyRed = Color(0xFFE84343)
-    val BanRed   = Color(0xFFDC2626)
-    val Success  = Color(0xFF4CAF50)
-    val Warning  = Color(0xFFFFB300)
+    // ── Ground and plates ─────────────────────────────────────────────────────
+    /** Ground of every screen. */
+    val Ink   get() = pick(0xFF071A2C, 0xFFEDF2F6)
+    /** Anything that can hold something: rows, empty slots, unselected parts. */
+    val Plate get() = pick(0xFF0D2A45, 0xFFDCE6EE)
+    /** Carved into a plate: the lanes of the map. */
+    val Cut   get() = pick(0xFF081F35, 0xFFC9D7E2)
+    /** Outline of fields and the edge of a selected slot. */
+    val Edge  get() = pick(0xFF2A5B82, 0xFF9DB6CA)
+    val River get() = pick(0xFF103F63, 0xFFBBD3E6)
 
-    // ── Tier ──────────────────────────────────────────────────────────────────
-    val TierSS = Color(0xFF9C27B0)
-    val TierS  = Color(0xFFF44336)
-    val TierA  = Color(0xFFFF9800)
-    val TierB  = Color(0xFFFFEB3B)
-    val TierC  = Color(0xFF4CAF50)
-    val TierD  = Color(0xFF2196F3)
+    val Text  get() = pick(0xFFEAF4FC, 0xFF0A2238)
+    val Dim   get() = pick(0xFF8FB0CC, 0xFF4C6A84)
+
+    // ── Sides ─────────────────────────────────────────────────────────────────
+    val Blue  get() = pick(0xFF2F95F2, 0xFF0F74D1)
+    val Red   get() = pick(0xFFE8505B, 0xFFCF3340)
+    /** Red as a text colour on a plate. */
+    val RedText get() = pick(0xFFFF7A82, 0xFFB72632)
+    /** The enemy's side while nothing happens there. */
+    val RedPlate get() = pick(0xFF3A2536, 0xFFE9CDD3)
+    val OnSide = Color.White
+
+    // ── Tiers ─────────────────────────────────────────────────────────────────
+    val TierSS get() = pick(0xFFF4D67E, 0xFFE9BC4A)
+    val TierS  get() = pick(0xFFE38B48, 0xFFD9772F)
+    val TierA  get() = pick(0xFFAE5FC4, 0xFF9A48B2)
+    val TierB  get() = pick(0xFF5B6FE8, 0xFF4759DA)
+    val TierC  get() = pick(0xFF74A9DC, 0xFF5C97CF)
+    val TierD  get() = pick(0xFF8C9AA8, 0xFF7C8A98)
+    /** Letters on a tier colour. */
+    val OnTier = Color(0xFF071A2C)
+
+    fun tier(tier: HeroTier): Color = when (tier) {
+        HeroTier.SS -> TierSS
+        HeroTier.S  -> TierS
+        HeroTier.A  -> TierA
+        HeroTier.B  -> TierB
+        HeroTier.C  -> TierC
+        HeroTier.D  -> TierD
+    }
+
+    // ── Names the older parts of the app use ──────────────────────────────────
+    val Bg            get() = Ink
+    val BgCard        get() = Plate
+    val BgElevated    get() = Edge
+    val Primary       get() = Blue
+    val PrimaryLt     get() = Blue
+    val Accent        get() = Blue
+    val TextPrimary   get() = Text
+    val TextSecondary get() = Dim
+    val TextHint      get() = Dim
+    val AllyBlue      get() = Blue
+    val EnemyRed      get() = Red
+    val BanRed        get() = Red
+    val Success       get() = Blue
+    val Warning       get() = TierSS
 }

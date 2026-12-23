@@ -1,11 +1,10 @@
 package com.example.metaforge.data.local
 
+import com.example.metaforge.core.util.sizedPicture
 import com.example.metaforge.domain.model.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlin.math.abs
-import kotlin.random.Random
 
 @Serializable
 data class HeroMetaJsonRoot(val data: List<HeroMetaJsonEntry> = emptyList())
@@ -30,132 +29,116 @@ data class HeroRelationJson(
 
 object HeroMetaRepository {
 
-    private val RANKS = listOf("Epic", "Legend", "Mythic", "Mythical Honor", "Mythical Glory+")
+    /** Longest list of match-ups kept per hero. */
+    private const val MATCHUPS = 10
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
-    /**
-     * Parses the hero-meta JSON and builds the full [HeroMetaEntry] list.
-     *
-     * @param jsonString raw hero-meta JSON from GitHub
-     * @param rankDataMap optional map of heroId → [HeroRankData] from the
-     *   mlbb.rone.dev `/api/heroes/rank` endpoint. When present, tiers and
-     *   statistics are computed from **real API data** rather than hardcoded
-     *   values.
-     */
-    fun parseAndBuild(
-        jsonString: String,
-        rankDataMap: Map<Int, HeroRankData> = emptyMap()
-    ): List<HeroMetaEntry> {
+    /** The hero-meta JSON without the parts this app never reads (skills, lore, ...): 1 MB becomes about 60 KB. */
+    fun trim(jsonString: String): String {
         val root = json.decodeFromString<HeroMetaJsonRoot>(jsonString)
-        val validEntries = root.data.filter {
-            it.heroName.isNotBlank() && it.heroName != "None" &&
-            it.mlid.isNotBlank() && it.mlid != "0"
-        }
-
-        // ── Compute dynamic tiers from rank data ────────────────────────────
-        val dynamicTierMap: Map<Int, HeroTier> = if (rankDataMap.isNotEmpty()) {
-            computeDynamicTiers(rankDataMap)
-        } else emptyMap()
-
-        // Build tier lookup map by id
-        val idToTier = mutableMapOf<Int, HeroTier>()
-        validEntries.forEach { entry ->
-            val id = entry.mlid.toIntOrNull() ?: return@forEach
-            idToTier[id] = dynamicTierMap[id]
-                ?: assignTierByHash(id, entry.heroName)
-        }
-
-        // Build reverse lookup for strongAgainst:
-        // counters field in JSON = heroes that beat this hero (i.e., this hero is weak against them)
-        // So if heroA.counters contains heroB, it means heroB is strong against heroA
-        // → heroB's strongAgainst list should contain heroA
-        val strongAgainstMap = mutableMapOf<Int, MutableList<HeroRelationJson>>()
-        validEntries.forEach { entry ->
-            val heroId = entry.mlid.toIntOrNull() ?: return@forEach
-            entry.counters.forEach { counter ->
-                // counter.heroId counters this hero (heroId is weak)
-                // → counter.heroId is strong against heroId
-                strongAgainstMap.getOrPut(counter.heroId) { mutableListOf() }
-                    .add(HeroRelationJson(heroId, entry.heroName))
-            }
-        }
-
-        return validEntries.mapNotNull { entry ->
-            val id = entry.mlid.toIntOrNull() ?: return@mapNotNull null
-            val tier = idToTier[id] ?: HeroTier.C
-            val lanes = parseLanes(entry.laning)
-            val rankData = rankDataMap[id]
-            val overallScore = computeOverallScore(id, tier, rankData)
-
-            val weakAgainst = entry.counters.take(5).map { rel ->
-                HeroMatchupEntry(
-                    id = rel.heroId,
-                    name = rel.heroName,
-                    tier = idToTier[rel.heroId] ?: HeroTier.C,
-                    score = generateMatchupScore(id, rel.heroId)
-                )
-            }.sortedByDescending { HeroTier.entries.size - it.tier.ordinal }
-
-            val strongAgainst = (strongAgainstMap[id] ?: emptyList()).take(5).map { rel ->
-                HeroMatchupEntry(
-                    id = rel.heroId,
-                    name = rel.heroName,
-                    tier = idToTier[rel.heroId] ?: HeroTier.C,
-                    score = generateMatchupScore(id, rel.heroId)
-                )
-            }.sortedByDescending { HeroTier.entries.size - it.tier.ordinal }
-
-            val synergies = entry.synergies.take(5).map { rel ->
-                HeroMatchupEntry(
-                    id = rel.heroId,
-                    name = rel.heroName,
-                    tier = idToTier[rel.heroId] ?: HeroTier.C,
-                    score = generateMatchupScore(id, rel.heroId + 10000)
-                )
-            }.sortedByDescending { HeroTier.entries.size - it.tier.ordinal }
-
-            HeroMetaEntry(
-                id = id,
-                name = entry.heroName,
-                heroClass = entry.heroClass,
-                lanes = lanes,
-                speciality = entry.speciality,
-                portraitUrl = entry.portrait,
-                tier = tier,
-                overallScore = overallScore,
-                strongAgainst = strongAgainst,
-                weakAgainst = weakAgainst,
-                synergies = synergies,
-                winRate = rankData?.winRate?.toFloat(),
-                pickRate = rankData?.pickRate?.toFloat(),
-                banRate = rankData?.banRate?.toFloat()
+        val used = root.data.filter { it.isHero() }.map { e ->
+            e.copy(
+                counters = e.counters.map { it.copy(heroName = "") },
+                synergies = e.synergies.map { it.copy(heroName = "") }
             )
-        }.sortedWith(
-            compareBy<HeroMetaEntry> { it.tier.ordinal }.thenByDescending { it.overallScore }
-        )
+        }
+        require(used.isNotEmpty()) { "The hero list is empty" }
+        return json.encodeToString(HeroMetaJsonRoot.serializer(), HeroMetaJsonRoot(used))
     }
 
     /**
-     * Computes tier assignments dynamically from API rank data.
+     * Builds the full [HeroMetaEntry] list, strongest hero first.
      *
-     * Uses a composite score = winRate * 40 + banRate * 35 + pickRate * 25
-     * then assigns tiers by percentile ranking among all heroes.
+     * @param jsonString hero-meta JSON from GitHub: class, speciality, counters and synergies
+     * @param rankDataMap map of heroId → [HeroRankData] from the Rone Arena API. Tiers and
+     *   statistics come from here only. A hero that is missing in it stays unrated.
+     * @param roster heroes as the Rone Arena API lists them. It knows new heroes months
+     *   before the JSON does, so its names, lanes and portraits win.
      */
-    private fun computeDynamicTiers(rankDataMap: Map<Int, HeroRankData>): Map<Int, HeroTier> {
-        if (rankDataMap.isEmpty()) return emptyMap()
+    fun parseAndBuild(
+        jsonString: String,
+        rankDataMap: Map<Int, HeroRankData> = emptyMap(),
+        roster: List<Hero> = emptyList()
+    ): List<HeroMetaEntry> {
+        val meta = json.decodeFromString<HeroMetaJsonRoot>(jsonString).data
+            .filter { it.isHero() }
+            .mapNotNull { e -> e.mlid.toIntOrNull()?.let { it to e } }
+            .toMap()
+        val listed = roster.filter { it.id > 0 && it.name.isNotBlank() }.associateBy { it.id }
+        val names = LinkedHashMap<Int, String>()
+        listed.values.forEach { names[it.id] = it.name }
+        rankDataMap.values.forEach { if (it.heroName.isNotBlank()) names.getOrPut(it.heroId) { it.heroName } }
+        meta.forEach { (id, e) -> names.getOrPut(id) { e.heroName } }
 
-        // Compute composite score for each hero
-        val scored = rankDataMap.map { (heroId, data) ->
-            val composite = data.winRate * 40.0 +
-                    data.banRate.coerceAtMost(1.0) * 35.0 +
-                    data.pickRate * 25.0
-            heroId to composite
-        }.sortedByDescending { it.second }
+        val scores = rankDataMap.mapValues { score(it.value) }
+        val tiers = computeDynamicTiers(scores)
+        val matchups = Matchups(rankDataMap, meta)
 
-        val total = scored.size
-        return scored.mapIndexed { index, (heroId, _) ->
-            val percentile = (index.toFloat() / total) * 100f
+        fun entry(id: Int, gain: Double? = null): HeroMatchupEntry? {
+            val name = names[id] ?: return null
+            return HeroMatchupEntry(id, name, tiers[id] ?: HeroTier.C, gain?.toFloat())
+        }
+
+        return names.map { (id, name) ->
+            val hero = listed[id]
+            val old = meta[id]
+            val rates = rankDataMap[id]
+            HeroMetaEntry(
+                id = id,
+                name = name,
+                heroClass = hero?.role?.ifBlank { null } ?: old?.heroClass?.classNames().orEmpty(),
+                lanes = hero?.lanes ?: old?.laning.orEmpty().flatMap { it.split(',', '/') }.mapNotNull(HeroLane::fromText).distinct(),
+                speciality = old?.speciality.orEmpty(),
+                portraitUrl = sizedPicture(hero?.imageUrl?.ifBlank { null } ?: old?.portrait.orEmpty()),
+                tier = tiers[id] ?: HeroTier.C,
+                overallScore = (scores[id] ?: 0.0).toFloat(),
+                strongAgainst = matchups.beats(id).mapNotNull { entry(it.heroId, it.gain) }.take(MATCHUPS),
+                weakAgainst = matchups.losesTo(id).mapNotNull { entry(it.heroId, it.gain) }.take(MATCHUPS),
+                synergies = old?.synergies.orEmpty().mapNotNull { entry(it.heroId) }.take(MATCHUPS),
+                winRate = rates?.winRate?.toFloat(),
+                pickRate = rates?.pickRate?.toFloat(),
+                banRate = rates?.banRate?.toFloat()
+            )
+        }.sortedWith(compareByDescending<HeroMetaEntry> { it.isRated }.thenByDescending { it.overallScore }.thenBy { it.name })
+    }
+
+    /**
+     * Who beats whom. Measured match-ups come first, then the lists of the hero-meta JSON
+     * (`counters` in it = heroes that beat this hero), unless the measurement says the opposite.
+     */
+    private class Matchups(ranks: Map<Int, HeroRankData>, meta: Map<Int, HeroMetaJsonEntry>) {
+        private val wins = ranks.mapValues { (_, hero) -> hero.bestAgainst.sortedByDescending { it.gain } }
+        private val losses = HashMap<Int, MutableList<MeasuredGain>>().apply {
+            wins.forEach { (winner, list) ->
+                list.forEach { getOrPut(it.heroId) { mutableListOf() }.add(MeasuredGain(winner, -it.gain)) }
+            }
+        }
+        private val listedLosses = meta.mapValues { (_, hero) -> hero.counters.map { it.heroId } }
+        private val listedWins = HashMap<Int, MutableList<Int>>().apply {
+            listedLosses.forEach { (loser, list) -> list.forEach { getOrPut(it) { mutableListOf() }.add(loser) } }
+        }
+
+        fun beats(id: Int) = join(wins[id].orEmpty(), losses[id].orEmpty(), listedWins[id].orEmpty())
+        fun losesTo(id: Int) = join(losses[id].orEmpty().sortedBy { it.gain }, wins[id].orEmpty(), listedLosses[id].orEmpty())
+
+        private fun join(measured: List<MeasuredGain>, opposite: List<MeasuredGain>, listed: List<Int>): List<Pick> {
+            val known = (measured + opposite).map { it.heroId }.toSet()
+            return measured.map { Pick(it.heroId, it.gain) } + listed.filter { it !in known }.distinct().map { Pick(it, null) }
+        }
+    }
+
+    private class Pick(val heroId: Int, val gain: Double?)
+
+    /** Composite score = winRate * 40 + banRate * 35 + pickRate * 25 */
+    private fun score(data: HeroRankData): Double =
+        data.winRate * 40.0 + data.banRate.coerceAtMost(1.0) * 35.0 + data.pickRate * 25.0
+
+    /** Assigns tiers by percentile ranking of the composite score among all heroes. */
+    private fun computeDynamicTiers(scores: Map<Int, Double>): Map<Int, HeroTier> {
+        val sorted = scores.entries.sortedByDescending { it.value }
+        return sorted.mapIndexed { index, (heroId, _) ->
+            val percentile = (index.toFloat() / sorted.size) * 100f
             val tier = when {
                 percentile < 5f  -> HeroTier.SS  // Top 5%
                 percentile < 15f -> HeroTier.S   // Top 5–15%
@@ -168,124 +151,10 @@ object HeroMetaRepository {
         }.toMap()
     }
 
-    /**
-     * Generates rank statistics for the hero detail screen.
-     *
-     * When real [HeroRankData] is available, the base values come from the
-     * API data with small per-rank variations. Otherwise falls back to
-     * tier-based estimates (legacy behaviour).
-     */
-    fun generateRankStats(
-        heroId: Int,
-        tier: HeroTier,
-        timePeriod: TimePeriod,
-        rankData: HeroRankData? = null
-    ): List<RankStats> {
-        return RANKS.map { rank ->
-            val seed = abs(heroId * 7919L + rank.hashCode() * 31L + timePeriod.ordinal * 997L)
-            val rng = Random(seed)
-            val rankOffset = rankOffset(rank)
+    private fun HeroMetaJsonEntry.isHero() =
+        heroName.isNotBlank() && heroName != "None" && mlid.isNotBlank() && mlid != "0"
 
-            if (rankData != null) {
-                // ── Real data from API ──────────────────────────────────────
-                val baseWin = (rankData.winRate * 100.0).toFloat()
-                val basePick = (rankData.pickRate * 100.0).toFloat()
-                val baseBan = (rankData.banRate * 100.0).toFloat()
-
-                // Small per-rank variation for realism
-                val timeVariation = when (timePeriod) {
-                    TimePeriod.ALL -> 0f
-                    TimePeriod.LAST_3_DAYS -> (rng.nextFloat() - 0.5f) * 1.5f
-                    TimePeriod.LAST_7_DAYS -> (rng.nextFloat() - 0.5f) * 1.0f
-                    TimePeriod.LAST_30_DAYS -> (rng.nextFloat() - 0.5f) * 0.5f
-                }
-                RankStats(
-                    rankName = rank,
-                    winRate = (baseWin + rankOffset + timeVariation).coerceIn(35f, 70f),
-                    pickRate = (basePick * (0.9f + rng.nextFloat() * 0.2f)).coerceIn(0.01f, 50f),
-                    banRate = (baseBan * (0.9f + rng.nextFloat() * 0.2f)).coerceIn(0.0f, 100f)
-                )
-            } else {
-                // ── Fallback: tier-based estimates ──────────────────────────
-                val (baseWin, basePick, baseBan) = tierBaseStats(tier)
-                RankStats(
-                    rankName = rank,
-                    winRate = (baseWin + rankOffset + (rng.nextFloat() - 0.5f) * 2.5f).coerceIn(41f, 62f),
-                    pickRate = (basePick * (0.8f + rng.nextFloat() * 0.4f)).coerceIn(0.2f, 38f),
-                    banRate = (baseBan * (0.8f + rng.nextFloat() * 0.4f)).coerceIn(0.1f, 88f)
-                )
-            }
-        }
-    }
-
-    private fun tierBaseStats(tier: HeroTier): Triple<Float, Float, Float> = when (tier) {
-        HeroTier.SS -> Triple(54.5f, 18.0f, 58.0f)
-        HeroTier.S  -> Triple(52.8f, 11.0f, 24.0f)
-        HeroTier.A  -> Triple(51.2f,  7.5f,  8.0f)
-        HeroTier.B  -> Triple(49.8f,  4.5f,  3.0f)
-        HeroTier.C  -> Triple(48.2f,  2.5f,  1.0f)
-        HeroTier.D  -> Triple(46.5f,  1.2f,  0.4f)
-    }
-
-    private fun rankOffset(rank: String): Float = when (rank) {
-        "Epic"            -> -0.5f
-        "Legend"          -> -0.3f
-        "Mythic"          ->  0.0f
-        "Mythical Honor"  ->  0.3f
-        "Mythical Glory+" ->  0.6f
-        else              ->  0.0f
-    }
-
-    private fun assignTierByHash(id: Int, name: String): HeroTier {
-        val hash = abs(id * 31 + name.hashCode()) % 100
-        return when {
-            hash >= 88 -> HeroTier.SS
-            hash >= 72 -> HeroTier.S
-            hash >= 52 -> HeroTier.A
-            hash >= 32 -> HeroTier.B
-            hash >= 15 -> HeroTier.C
-            else       -> HeroTier.D
-        }
-    }
-
-    /**
-     * Computes the overall score. When real rank data is available the score
-     * is derived from win rate and ban rate; otherwise falls back to
-     * tier-based estimation.
-     */
-    private fun computeOverallScore(heroId: Int, tier: HeroTier, rankData: HeroRankData?): Float {
-        if (rankData != null) {
-            // Real data: winRate contributes most, banRate adds "meta threat" weight
-            val winComponent = (rankData.winRate * 1000.0).toFloat()
-            val banComponent = (rankData.banRate.coerceAtMost(1.0) * 500.0).toFloat()
-            return (winComponent + banComponent).coerceIn(100f, 1500f)
-        }
-        // Fallback: tier-based estimation
-        val base = when (tier) {
-            HeroTier.SS -> 1150f
-            HeroTier.S  ->  950f
-            HeroTier.A  ->  750f
-            HeroTier.B  ->  550f
-            HeroTier.C  ->  350f
-            HeroTier.D  ->  150f
-        }
-        val rng = Random(abs(heroId * 1337L))
-        return (base + rng.nextFloat() * 200f).coerceIn(100f, 1500f)
-    }
-
-    private fun generateMatchupScore(heroId: Int, relId: Int): Float {
-        val rng = Random(abs(heroId * 1000L + relId))
-        return (rng.nextFloat() * 7f).coerceIn(0.1f, 7.0f)
-    }
-
-    private fun parseLanes(laning: List<String>): List<HeroLane> {
-        val combined = laning.joinToString(",").lowercase()
-        val result = mutableListOf<HeroLane>()
-        if (combined.contains("gold")) result.add(HeroLane.GOLD_LANE)
-        if (combined.contains("exp")) result.add(HeroLane.EXP_LANE)
-        if (combined.contains("mid")) result.add(HeroLane.MID_LANE)
-        if (combined.contains("jungle") || combined.contains("jng")) result.add(HeroLane.JUNGLE)
-        if (combined.contains("roam") || combined.contains("support")) result.add(HeroLane.ROAM)
-        return result.ifEmpty { listOf(HeroLane.MID_LANE) }
-    }
+    /** "Tank/Support" and "tank, support" both become "Tank, Support". */
+    private fun String.classNames(): String =
+        split(',', '/').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ") { it.replaceFirstChar(Char::uppercase) }
 }

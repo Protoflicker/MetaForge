@@ -4,170 +4,55 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.metaforge.presentation.components.ErrorMessage
+import com.example.metaforge.presentation.components.LoadingIndicator
+import com.example.metaforge.presentation.components.ScreenHead
+import com.example.metaforge.presentation.components.pressScale
+import com.example.metaforge.ui.theme.MFColors
+import com.example.metaforge.ui.theme.MFType
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
- * Counter Pick Screen - Hero Encyclopedia dengan meta tier list dan counter guide
- * 
- * Menampilkan:
- * - Daftar semua heroes
- * - Info lane/role
- * - Meta tier
- * - Counter matchups
+ * Counter Pick Screen: choose a hero, see who beats it.
+ *
+ * Nothing leads here yet; the hero pages answer the same question with "Loses to".
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CounterPickScreen(
     onNavigateBack: () -> Unit,
     viewModel: CounterPickViewModel = koinViewModel()
 ) {
-    val uiState = viewModel.uiState.collectAsStateWithLifecycle()
-    
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "HERO ENCYCLOPEDIA",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { paddingValues ->
-         when (uiState.value) {
-             is CounterPickUiState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
-            is CounterPickUiState.Idle -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Select a hero to analyze counters", color = Color.LightGray)
-                }
-            }
-            is CounterPickUiState.Analyzing -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.height(16.dp))
-                        Text("Analyzing counters...", color = Color.LightGray)
-                    }
-                }
-            }
-            is CounterPickUiState.Error -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("⚠️ Error", color = Color.Red, fontWeight = FontWeight.Bold)
-                        Text(
-                            (uiState.value as CounterPickUiState.Error).message,
-                            color = Color.LightGray
-                        )
-                    }
-                }
-            }
-            is CounterPickUiState.Success -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        Text(
-                            "Meta Tier List",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    
-                    items(listOf("S+ Tier", "S Tier", "A Tier", "B Tier")) { tier ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = Color(0xFF2A3F5F)
-                            )
-                        ) {
-                            Text(
-                                tier,
-                                modifier = Modifier.padding(12.dp),
-                                fontWeight = FontWeight.Bold,
-                                color = when (tier) {
-                                    "S+ Tier" -> Color.Red
-                                    "S Tier" -> Color(0xFFFFB300)
-                                    "A Tier" -> Color(0xFF00E676)
-                                    else -> Color.LightGray
-                                }
-                            )
-                        }
-                    }
-                    
-                    item {
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "All Heroes",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    
-                    item {
-                        Text(
-                            "Loading heroes from API...",
-                            color = Color.LightGray,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
-                }
-            }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Column(Modifier.fillMaxSize().background(MFColors.Ink).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        ScreenHead("Counter pick", onNavigateBack)
+        when (val state = uiState) {
+            CounterPickUiState.Loading -> LoadingIndicator()
+            CounterPickUiState.Analyzing -> LoadingIndicator(message = "Looking for counters")
+            is CounterPickUiState.Error -> ErrorMessage(state.message, Modifier.fillMaxSize(), onRetry = viewModel::reset)
+            is CounterPickUiState.Idle -> Names(state.filteredHeroes.map { it.name to null }) { viewModel.analyzeCounter(state.filteredHeroes[it].id) }
+            is CounterPickUiState.Success -> Names(state.counters.map { it.hero.name to it.reason }) { }
         }
     }
 }
 
+@Composable
+private fun Names(heroes: List<Pair<String, String?>>, onClick: (Int) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        items(heroes.size) { i ->
+            val (name, why) = heroes[i]
+            Column(Modifier.fillMaxWidth().pressScale(pressedScale = 0.98f) { onClick(i) }.background(MFColors.Plate).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Text(name, style = MFType.head(21.sp), color = MFColors.Text)
+                if (why != null) Text(why, style = MFType.text(14.sp), color = MFColors.Dim)
+            }
+        }
+    }
+}

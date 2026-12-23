@@ -9,17 +9,21 @@ data class DraftState(
     // Bans per side, derived from target tier: Epic=3, Legend=4, Mythic=5.
     // Internal ban lists stay sized 5 for stable indexing; only the first
     // [banCountPerSide] entries count toward [isBanPhaseComplete] / are bannable.
-    val banCountPerSide: Int = 5
+    val banCountPerSide: Int = 5,
+    // Players let bans run out, so the picks can begin although some bans are open.
+    val bansClosed: Boolean = false
 ) {
     // Ban phase: free selection within the first [banCountPerSide] slots per side.
     val totalAllyBans = allyBans.take(banCountPerSide).count { it != null }
     val totalEnemyBans = enemyBans.take(banCountPerSide).count { it != null }
-    val isBanPhaseComplete = totalAllyBans >= banCountPerSide && totalEnemyBans >= banCountPerSide
+    val areBansFull = totalAllyBans >= banCountPerSide && totalEnemyBans >= banCountPerSide
+    val isBanPhaseComplete = areBansFull || bansClosed
 
     val allyCount = allySlots.count { it != null }
     val enemyCount = enemySlots.count { it != null }
     val isComplete = isBanPhaseComplete && allyCount >= 5 && enemyCount >= 5
     val isReadyToAnalyze = allySlots.any { it != null } && enemySlots.any { it != null }
+    val isEmpty = allyCount == 0 && enemyCount == 0 && totalAllyBans == 0 && totalEnemyBans == 0
 
     companion object {
         // Snake pick waves: 1-2-2-2-2-1, (isAlly, slotIndex)
@@ -61,13 +65,16 @@ data class DraftState(
         return if (wave in waves.indices) waves[wave] else emptyList()
     }
 
+    /** The slots of the current wave that still wait for a hero. */
+    fun openPickSlots(): List<Pair<Boolean, Int>> =
+        activePickSlots().filter { (isAlly, i) -> (if (isAlly) allySlots else enemySlots)[i] == null }
+
     fun isCurrentPickSlot(index: Int, isAlly: Boolean): Boolean =
         activePickSlots().any { (a, s) -> a == isAlly && s == index }
 
     fun isAllyPickWave(): Boolean = activePickSlots().any { (isAlly, _) -> isAlly }
 
     fun canBan(index: Int, isAlly: Boolean): Boolean {
-        if (isBanPhaseComplete) return false
         if (index < 0 || index >= banCountPerSide) return false
         return if (isAlly) allyBans.getOrNull(index) == null
         else enemyBans.getOrNull(index) == null
@@ -95,13 +102,17 @@ data class DraftState(
         banCountPerSide = banCountPerSide
     )
 
+    /** Place of a slot in the order of all ten picks, 1..10. */
+    fun pickOrder(index: Int, isAlly: Boolean): Int =
+        pickWaves(isUserFirstPick).flatten().indexOf(isAlly to index) + 1
+
     fun getTurnMessage(): String = when {
-        isComplete -> "Draft Complete! Ready for battle."
-        !isBanPhaseComplete -> "Ban Phase — ${totalAllyBans + totalEnemyBans}/${banCountPerSide * 2} bans"
+        isComplete -> "Draft complete"
+        !isBanPhaseComplete -> if (totalAllyBans < banCountPerSide) "Your team bans" else "Enemy bans"
         else -> {
-            val slots = activePickSlots()
-            val team = if (slots.any { it.first }) "BLUE" else "RED"
-            "Pick Phase — $team picking (Wave ${currentPickWave() + 1}/6)"
+            val open = openPickSlots().size
+            val team = if (isAllyPickWave()) "Your team" else "Enemy"
+            if (open == 1) "$team picks" else "$team picks two"
         }
     }
 

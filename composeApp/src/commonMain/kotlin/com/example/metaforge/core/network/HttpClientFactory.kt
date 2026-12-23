@@ -38,7 +38,7 @@ object HttpClientFactory {
      * 
      * @param enableLogging Enable logging untuk debugging (disable di production)
      */
-    fun create(enableLogging: Boolean = true): HttpClient {
+    fun create(enableLogging: Boolean = false): HttpClient {
         return HttpClient {
             // JSON Serialization
             install(ContentNegotiation) {

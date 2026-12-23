@@ -6,8 +6,10 @@ import app.cash.sqldelight.db.SqlDriver
 import com.example.metaforge.domain.model.Hero
 import com.example.metaforge.domain.model.HeroLane
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 class MetaForgeDatabaseWrapper(driver: SqlDriver) {
     private val database: MetaForgeDatabase = MetaForgeDatabase(driver)
@@ -18,53 +20,48 @@ class MetaForgeDatabaseWrapper(driver: SqlDriver) {
         heroQueries.selectAllHeroes()
             .asFlow()
             .mapToList(Dispatchers.IO)
-            .map { list ->
-                list.map { e ->
-                    Hero(
-                        id        = e.id.toInt(),
-                        name      = e.name,
-                        lane      = safeLane(e.lane),
-                        role      = e.role,
-                        imageUrl  = e.imageUrl,
-                        iconUrl   = e.iconUrl,
-                        specialty = e.specialty
-                    )
-                }
-            }
+            .map { list -> list.map { it.toHero() } }
 
     // ── Write helpers (called by background sync) ─────────────────────────────
-    suspend fun saveHeroes(heroes: List<Hero>) {
-        heroQueries.deleteAllHeroes()
-        heroes.forEach { h ->
-            heroQueries.insertHero(
-                id        = h.id.toLong(),
-                name      = h.name,
-                lane      = h.lane.name,
-                role      = h.role,
-                imageUrl  = h.imageUrl,
-                iconUrl   = h.iconUrl,
-                specialty = h.specialty
-            )
+    /** Replaces the whole list in one go, so an interrupted sync never leaves half of it. */
+    suspend fun saveHeroes(heroes: List<Hero>) = withContext(Dispatchers.IO) {
+        database.transaction {
+            heroQueries.deleteAllHeroes()
+            heroes.forEach { h ->
+                heroQueries.insertHero(
+                    id        = h.id.toLong(),
+                    name      = h.name,
+                    // Main lane first, e.g. "EXP_LANE-JUNGLE"
+                    lane      = h.lanes.joinToString("-") { it.name },
+                    role      = h.role,
+                    imageUrl  = h.imageUrl,
+                    iconUrl   = h.iconUrl,
+                    specialty = h.specialty
+                )
+            }
         }
     }
 
-    suspend fun getAllHeroes(): List<Hero> =
-        heroQueries.selectAllHeroes().executeAsList().map { e ->
-            Hero(
-                id        = e.id.toInt(),
-                name      = e.name,
-                lane      = safeLane(e.lane),
-                role      = e.role,
-                imageUrl  = e.imageUrl,
-                iconUrl   = e.iconUrl,
-                specialty = e.specialty
-            )
-        }
+    suspend fun getAllHeroes(): List<Hero> = withContext(Dispatchers.IO) {
+        heroQueries.selectAllHeroes().executeAsList().map { it.toHero() }
+    }
 
-    suspend fun getHeroCount(): Int = heroQueries.selectAllHeroes().executeAsList().size
+    suspend fun getHeroCount(): Int = getAllHeroes().size
 
-    suspend fun clearHeroes() = heroQueries.deleteAllHeroes()
+    suspend fun clearHeroes() = withContext(Dispatchers.IO) { heroQueries.deleteAllHeroes() }
 
-    private fun safeLane(raw: String): HeroLane =
-        runCatching { HeroLane.valueOf(raw) }.getOrDefault(HeroLane.MID_LANE)
+    private fun HeroEntity.toHero(): Hero {
+        val lanes = lane.split('-').mapNotNull { name -> HeroLane.entries.firstOrNull { it.name == name } }
+            .ifEmpty { listOf(HeroLane.MID_LANE) }
+        return Hero(
+            id        = id.toInt(),
+            name      = name,
+            lane      = lanes.first(),
+            role      = role,
+            imageUrl  = imageUrl,
+            iconUrl   = iconUrl,
+            specialty = specialty,
+            lanes     = lanes
+        )
+    }
 }

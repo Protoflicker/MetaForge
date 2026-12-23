@@ -33,22 +33,24 @@ class DraftSetupViewModel : ViewModel() {
 
     fun setFirstPick(isFirst: Boolean) = _uiState.update { it.copy(isFirstPick = isFirst) }
 
-    /** Toggles a pick position; caps total selected at [DraftSetupUiState.partySize]. */
+    /** Toggles a pick position; caps total selected at [DraftSetupUiState.partySize]. Solo: the new one replaces the old. */
     fun togglePickPosition(position: Int) = _uiState.update { state ->
         val current = state.pickPositions
         val next = when {
             position in current -> current - position
+            state.partySize == 1 -> setOf(position)
             current.size >= state.partySize -> current
             else -> current + position
         }
         state.copy(pickPositions = next)
     }
 
-    /** Toggles a preferred lane; caps total selected at [DraftSetupUiState.partySize]. */
+    /** Toggles a preferred lane; caps total selected at [DraftSetupUiState.partySize]. Solo: the new one replaces the old. */
     fun togglePreferredLane(lane: HeroLane) = _uiState.update { state ->
         val current = state.preferredLanes
         val next = when {
             lane in current -> current - lane
+            state.partySize == 1 -> setOf(lane)
             current.size >= state.partySize -> current
             else -> current + lane
         }

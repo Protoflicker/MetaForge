@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.MetaForge" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- Ground of the dark look, so that the app doesn't open with a white flash -->
+        <item name="android:windowBackground">#071A2C</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

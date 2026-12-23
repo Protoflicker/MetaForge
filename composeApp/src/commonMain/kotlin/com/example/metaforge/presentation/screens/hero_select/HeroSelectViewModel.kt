@@ -3,85 +3,83 @@ package com.example.metaforge.presentation.screens.hero_select
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.metaforge.data.local.HeroMetaService
-import com.example.metaforge.data.local.toHero
+import com.example.metaforge.domain.model.DraftState
 import com.example.metaforge.domain.model.Hero
 import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.HeroMetaEntry
+import com.example.metaforge.domain.model.RankTier
+import com.example.metaforge.domain.model.StatsScope
 import com.example.metaforge.domain.repository.DraftRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Finds a hero by lane or name while a draft is running. */
 class HeroSelectViewModel(
     private val draftRepository: DraftRepository,
     private val heroMetaService: HeroMetaService
 ) : ViewModel() {
 
+    private data class Filter(val lane: HeroLane? = null, val query: String = "")
+
+    private val filter = MutableStateFlow(Filter())
     private val _uiState = MutableStateFlow<HeroSelectUiState>(HeroSelectUiState.Loading)
     val uiState: StateFlow<HeroSelectUiState> = _uiState.asStateFlow()
 
-    private var allHeroes: List<Hero> = emptyList()
+    private var loading: Job? = null
+    private var scope: StatsScope? = null
 
-    init {
-        loadHeroes()
-    }
-
-    private fun loadHeroes() {
-        viewModelScope.launch {
+    /** @param rank the rank whose tiers the portraits show */
+    fun load(rank: RankTier) {
+        val wanted = StatsScope(rank)
+        if (scope == wanted && _uiState.value !is HeroSelectUiState.Error) return
+        scope = wanted
+        loading?.cancel()
+        loading = viewModelScope.launch {
             try {
-                allHeroes = heroMetaService.getAllHeroes().map { it.toHero() }
-                draftRepository.getDraftState().collect { draftState ->
-                    val pickedNames = (draftState.allySlots + draftState.enemySlots)
-                        .filterNotNull().map { it.name }.toHashSet()
-                    val allyBanned  = draftState.allyBans.filterNotNull().map { it.name }.toHashSet()
-                    val enemyBanned = draftState.enemyBans.filterNotNull().map { it.name }.toHashSet()
-                    val allBanned   = allyBanned + enemyBanned
-                    val current = _uiState.value
-                    val filtered = if (current is HeroSelectUiState.Ready) {
-                        applyFilters(allHeroes, current.selectedLane, current.searchQuery)
-                    } else allHeroes
-                    _uiState.value = HeroSelectUiState.Ready(
-                        allHeroes = allHeroes,
-                        filteredHeroes = filtered,
-                        pickedHeroNames = pickedNames,
-                        bannedHeroNames = allBanned,
-                        allyBannedHeroNames = allyBanned,
-                        enemyBannedHeroNames = enemyBanned
-                    )
-                }
+                combine(draftRepository.getDraftState(), filter, heroMetaService.version) { draft, filter, _ -> draft to filter }
+                    .collect { (draft, filter) -> _uiState.value = ready(heroMetaService.getAllHeroes(wanted), draft, filter) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = HeroSelectUiState.Error(e.message ?: "Failed to load heroes")
             }
         }
     }
 
-    fun filterByLane(lane: HeroLane?) {
-        val current = _uiState.value as? HeroSelectUiState.Ready ?: return
-        _uiState.value = current.copy(
-            filteredHeroes = applyFilters(allHeroes, lane, current.searchQuery),
-            selectedLane = lane,
-            searchQuery = ""
-        )
-    }
+    private fun ready(heroes: List<HeroMetaEntry>, draft: DraftState, filter: Filter) = HeroSelectUiState.Ready(
+        allHeroes = heroes,
+        filteredHeroes = applyFilters(heroes, filter.lane, filter.query),
+        pickedIds = draft.getAllPickedHeroes().ids(),
+        allyBannedIds = draft.allyBans.take(draft.banCountPerSide).filterNotNull().ids(),
+        enemyBannedIds = draft.enemyBans.take(draft.banCountPerSide).filterNotNull().ids(),
+        selectedLane = filter.lane,
+        searchQuery = filter.query
+    )
 
-    fun onSearchQueryChange(query: String) {
-        val current = _uiState.value as? HeroSelectUiState.Ready ?: return
-        _uiState.value = current.copy(
-            filteredHeroes = applyFilters(allHeroes, current.selectedLane, query),
-            searchQuery = query
-        )
-    }
+    private fun List<Hero>.ids() = map { it.id }.toSet()
 
-    private fun applyFilters(heroes: List<Hero>, lane: HeroLane?, query: String): List<Hero> {
-        var result = if (lane == null) heroes else heroes.filter { it.lane == lane }
-        if (query.isNotEmpty()) result = result.filter { it.name.contains(query, ignoreCase = true) }
-        return result
-    }
+    /** Shows one lane; the same lane again shows all heroes. */
+    fun filterByLane(lane: HeroLane?) = filter.update { it.copy(lane = if (it.lane == lane) null else lane) }
 
-    fun pickHero(slotIndex: Int, isAlly: Boolean, isBan: Boolean, hero: Hero) {
-        viewModelScope.launch {
-            if (isBan) draftRepository.banHero(slotIndex, isAlly, hero)
-            else draftRepository.pickHero(slotIndex, isAlly, hero)
+    fun onSearchQueryChange(query: String) = filter.update { it.copy(query = query) }
+
+    /** Looks for a name everywhere, not only in the chosen lane. */
+    private fun applyFilters(heroes: List<HeroMetaEntry>, lane: HeroLane?, query: String): List<HeroMetaEntry> {
+        val wanted = query.plain()
+        return when {
+            // "mi" means Miya before it means Carmilla.
+            wanted.isNotEmpty() -> heroes.filter { wanted in it.name.plain() }.sortedByDescending { it.name.plain().startsWith(wanted) }
+            lane != null -> heroes.filter { lane in it.lanes }
+            else -> heroes
         }
     }
+
+    /** "Yi Sun-shin" is found by "sunshin" and "Chang'e" by "change". */
+    private fun String.plain() = lowercase().filter { it.isLetterOrDigit() }
 }
