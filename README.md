@@ -31,7 +31,7 @@ flowchart TD
 Detail lengkap di [§6 Arsitektur Proyek](#6-arsitektur-proyek).
 
 ## Getting Started
-1. Clone repo: `git clone https://github.com/forkaton/MetaForge.git`
+1. Clone repo: `git clone https://github.com/Protoflicker/MetaForge.git`
 2. Buka di Android Studio Hedgehog (atau lebih baru), JDK 17, SDK API 35.
 3. Run di device/emulator: `./gradlew :composeApp:installDebug`
 
