@@ -7,19 +7,19 @@
 - Adi Septriansyah — [@Protoflicker](https://github.com/Protoflicker) — KMP/iOS lead, data layer, CI & release
 
 ## Description
-**MetaForge** adalah *mobile multiplatform* draft advisor untuk *Mobile Legends: Bang Bang*. Aplikasi ini memberi rekomendasi **ban & pick** secara real-time berdasarkan data meta terkini (tier, counter, synergy, lane) sehingga pemain tidak perlu menghafal 120+ hero saat sesi draft 30 detik.
+**MetaForge** adalah draft advisor *multiplatform* (Android, iOS, Windows) untuk *Mobile Legends: Bang Bang*. Aplikasi ini memberi rekomendasi **ban & pick** secara real-time berdasarkan data meta terkini (tier, counter, synergy, lane) sehingga pemain tidak perlu menghafal 120+ hero saat sesi draft 30 detik.
 
 ## Features
-- **Draft Simulator:** satu tap dari Home langsung ke papan draft, tanpa formulir. Urutan pick 1-2-2-2-2-1, jumlah ban mengikuti rank (Epic=3, Legend=4, Mythic=5). Satu kalimat di atas layar selalu menyebut giliran siapa dan apa yang harus di-tap.
-- **Smart Recommendations:** tiga saran ban atau pick dengan satu alasan singkat, misalnya "Strong against Ling" atau "Your team has no tank yet". Dihitung dari tier, counter (+20), lawan yang berbahaya (-15), synergy (+10), dan role yang belum ada di tim (+15).
-- **Tap to Fill:** tap satu hero untuk mengisi slot yang menyala. Slot mana pun bisa diisi di luar urutan, diganti, atau dikosongkan. Setiap langkah bisa di-undo dan draft tetap tersimpan kalau aplikasi ditutup di tengah game.
-- **Pencarian cepat:** kolom pencarian selalu ada di bawah layar draft, cukup satu dua huruf, dan salah ketik dimaafkan ("farsa" menemukan Pharsa).
+- **Draft Simulator:** susunannya sama dengan layar draft di game. Tim sendiri di kiri, lawan di kanan, ban di atas, tab lane dan potret hero di tengah, satu tombol besar di bawah. Urutan pick 1-2-2-2-2-1, jumlah ban mengikuti rank (Epic=3, Legend=4, Mythic=5).
+- **Tap lalu Confirm:** tap hero untuk melihatnya di kartu yang menyala, lalu tekan *Ban* atau *Confirm*. Tap kedua di hero yang sama juga mengonfirmasi. Kartu mana pun bisa diisi di luar urutan, diganti, atau dikosongkan. Setiap langkah bisa di-undo dan draft tetap tersimpan kalau aplikasi ditutup di tengah game.
+- **Smart Recommendations:** tab *Best* mengurutkan hero untuk kartu yang menyala, tiga teratas diberi bintang. Di sebelah tombol ada satu alasan singkat, misalnya "Strong against Ling" atau "Your team has no tank yet". Dihitung dari tier, counter (+20), lawan yang berbahaya (-15), synergy (+10), dan role yang belum ada di tim (+15).
+- **Pencarian cepat:** cukup satu dua huruf, dan salah ketik dimaafkan ("farsa" menemukan Pharsa). Di Windows langsung ketik saja.
 - **Hero Encyclopedia & Tier List:** 134 hero dengan filter lane, pilihan rank (Epic sampai Mythical Glory) dan periode (3/7/30 hari). Halaman detail menampilkan grafik 30 hari, statistik di tiap rank, dan matchup yang terukur.
-- **Offline-First:** data terakhir disimpan di HP. Saat pertama kali dibuka tanpa internet, aplikasi memakai snapshot statistik asli yang ikut di dalam APK.
+- **Offline-First:** data terakhir disimpan di perangkat. Saat pertama kali dibuka tanpa internet, aplikasi memakai snapshot statistik asli yang ikut di dalam aplikasi.
 - **Dark/Light Mode** dan versi aplikasi di Settings.
 
 ## Tech Stack
-Kotlin Multiplatform (Android + iOS) · Compose Multiplatform · Ktor · SQLDelight · DataStore · Koin · Coil 3 · GitHub Actions
+Kotlin Multiplatform (Android + iOS + Windows) · Compose Multiplatform · Ktor · SQLDelight · DataStore · Koin · Coil 3 · GitHub Actions
 
 ## Architecture
 ```mermaid
@@ -35,24 +35,30 @@ Detail lengkap di [§6 Arsitektur Proyek](#6-arsitektur-proyek).
 1. Clone repo: `git clone https://github.com/Protoflicker/MetaForge.git`
 2. Buka di Android Studio Hedgehog (atau lebih baru), JDK 17, SDK API 35.
 3. Run di device/emulator: `./gradlew :composeApp:installDebug`
+4. Run di Windows: `./gradlew :composeApp:run`
 
 Build release APK: lihat [§8 Build Release APK](#build-release-apk).
 
 ## Download
-- **Latest Release APK:** [GitHub Releases](https://github.com/Protoflicker/MetaForge/releases/latest)
-- Versi 1.2.0 bisa dipasang langsung di atas 1.1.0, draft yang tersimpan tetap ada. Kalau versi 1.0.0 masih terpasang, uninstall dulu karena signing key-nya berbeda.
+- [GitHub Releases](https://github.com/Protoflicker/MetaForge/releases/latest): `MetaForge1.3.apk` untuk Android, `MetaForge-Setup-1.3.0.exe` untuk Windows 10 dan 11 (64-bit).
+- Versi 1.3.0 bisa dipasang langsung di atas 1.1.0 dan 1.2.0, draft yang tersimpan tetap ada. Kalau versi 1.0.0 masih terpasang, uninstall dulu karena signing key-nya berbeda.
+- Installer Windows tidak butuh hak admin. Installer-nya belum ditandatangani, jadi Windows bisa menampilkan peringatan SmartScreen.
 
 ## Screenshots
-| Home | Draft | Tier list | Hero |
-|------|-------|-----------|------|
-| ![Home](docs/screenshots/home.jpg) | ![Draft](docs/screenshots/draft.jpg) | ![Tier list](docs/screenshots/tiers.jpg) | ![Hero](docs/screenshots/hero.jpg) |
+| Draft | Home |
+|-------|------|
+| ![Draft](docs/screenshots/draft.jpg) | ![Home](docs/screenshots/home.jpg) |
+
+| Tier list | Hero |
+|-----------|------|
+| ![Tier list](docs/screenshots/tiers.jpg) | ![Hero](docs/screenshots/hero.jpg) |
 
 Video demo per sprint ada di §9–12.
 
 ---
 
 ## 1. Deskripsi Proyek
-**MetaForge** adalah aplikasi *mobile multiplatform* (Android & iOS) yang membantu pemain Mobile Legends: Bang Bang (MLBB) dalam fase *draft pick*. MetaForge menggunakan **Sistem Skoring Algoritmik (Rule-Based System)** berbasis data meta terkini untuk menghitung prioritas *pick*, poin sinergi, dan persentase *counter* lawan memberikan rekomendasi *drafting*.
+**MetaForge** adalah aplikasi *multiplatform* (Android, iOS & Windows) yang membantu pemain Mobile Legends: Bang Bang (MLBB) dalam fase *draft pick*. MetaForge menggunakan **Sistem Skoring Algoritmik (Rule-Based System)** berbasis data meta terkini untuk menghitung prioritas *pick*, poin sinergi, dan persentase *counter* lawan memberikan rekomendasi *drafting*.
 
 ## 2. Tim Pengembang
 | Nama | NIM | GitHub |
@@ -130,6 +136,15 @@ Ketentuan layanan: cantumkan kredit di aplikasi (ada di Home, halaman hero, dan 
 ---
 
 ## 5. Fitur Utama
+
+### Versi 1.3.0 (setelah UAS)
+* **Layar draft seperti di game:** lima kartu biru di kiri, lima kartu merah di kanan, ban kedua tim di atas, nama fase di tengah, tab lane dan tujuh potret per baris, tombol merah *Ban* dan tombol emas *Confirm*. Selama draft terbuka, layar HP berputar ke landscape.
+* **Tap, lihat, konfirmasi:** hero muncul dulu di kartu yang menyala beserta alasannya, baru masuk setelah dikonfirmasi.
+* **Ban per tim dalam dua ronde,** sesuai rank. Kedua tim bisa mem-ban hero yang sama, seperti di game.
+* **Tanpa layar setup:** rank di kanan bawah, *1st / 2nd* di sebelah baris ban, kartu sendiri lewat *You?*, dan lane lewat tanda di kartu itu.
+* **Versi Windows** dengan installer sendiri. Ketik untuk mencari, panah untuk memilih, Enter untuk konfirmasi, Ctrl+Z untuk undo, Esc untuk kembali, F11 untuk layar penuh. Datanya ada di `%LOCALAPPDATA%\MetaForge`.
+* **Home** dengan satu tombol *Draft*. Pilihan party (duo, trio, squad) dihapus karena setiap kartu sekarang punya rekomendasinya sendiri.
+* Kode iOS ikut disesuaikan, tetapi belum di-build karena butuh Mac.
 
 ### Versi 1.2.0 (setelah UAS)
 * **Draft tanpa formulir:** *Start a draft* di Home langsung membuka papan draft dengan tiga saran pertama. Di versi 1.1.0 perlu empat tap, sekarang satu. Rank, party, lane, dan urutan pick diingat dari draft sebelumnya dan bisa diganti kapan saja lewat *Setup* tanpa menghapus isi draft.
@@ -224,7 +239,7 @@ flowchart TD
     UI["UI Layer<br/>(Compose Multiplatform Screens)"]
     VM["ViewModel + Sealed UiState<br/>(StateFlow / Turbine-tested)"]
     REPO["Repository<br/>(DraftRepository, HeroStatsRepository,<br/>HeroMetaService)"]
-    LOCAL["Local<br/>SQLDelight DB + DataStore cache<br/>+ snapshot di dalam APK"]
+    LOCAL["Local<br/>SQLDelight DB + DataStore cache<br/>+ snapshot di dalam aplikasi"]
     REMOTE["Remote<br/>Ktor → arena.rone.dev + GitHub raw JSON"]
 
     UI --> VM
@@ -261,6 +276,7 @@ composeApp/src/
 ├── androidMain/
 │   ├── core/di/            # AndroidModule (DataStore, DB driver, ConnectivityObserver)
 │   └── core/connectivity/  # AndroidConnectivityObserver
+├── desktopMain/             # Windows: jendela, keyboard, ikon, DesktopModule
 └── iosMain/
     └── core/di/            # IosModule (DB driver, stub DataStore, stub Connectivity)
 ```
@@ -278,6 +294,7 @@ composeApp/src/
 | W16  UAS: Final Demo Day | ✅ Done | Presentation |
 | Setelah UAS: v1.1.0 | ✅ Done | Alamat baru API statistik, desain baru semua layar, draft tersimpan + undo, halaman hero dengan grafik, 127 unit tests |
 | Setelah UAS: v1.2.0 | ✅ Done | Draft tanpa formulir, satu tap sampai saran pertama, pencarian yang memaafkan salah ketik, hasil draft dalam kalimat biasa, navigasi bawah, ikon baru, 148 unit tests + 11 UI tests |
+| Setelah UAS: v1.3.0 | ✅ Done | Layar draft dengan susunan seperti di game, tap lalu konfirmasi, versi Windows dengan installer, 143 unit tests + 16 UI tests |
 
 ---
 
@@ -290,27 +307,30 @@ composeApp/src/
 
 ### Run
 ```bash
-./gradlew :composeApp:installDebug
+./gradlew :composeApp:installDebug   # Android
+./gradlew :composeApp:run            # Windows
 ```
 
 ### Unit Tests (JVM  no device needed)
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
-# Expected: 148 tests, 0 failures
+# Expected: 143 tests, 0 failures
+./gradlew :composeApp:desktopTest
+# The same tests and 5 UI tests for the keyboard on Windows: 148 tests, 0 failures
 ```
-*Tests cover: draft state & pick order, whole drafts with undo, the sentence above the board, suggestions and the result, hero search with typing mistakes, drafts saved by 1.1.0, home, tier list, hero page, API host fallback, merged hero list, stored figures, sync throttle, formatters.*
+*Tests cover: bans in two rounds, pick order, whole drafts in every rank with undo, preview and confirm, suggestions and the result, hero search with typing mistakes, drafts saved by 1.1.0 and 1.2.0, home, tier list, hero page, API host fallback, merged hero list, stored figures, sync throttle, formatters.*
 
 ### UI Tests / Instrumented Tests (requires connected Android device or emulator)
 ```bash
 ./gradlew :composeApp:connectedDebugAndroidTest
 ```
-*11 tests cover: suggestions right after the start, one-tap bans, undo, skipping bans, taking a suggestion, changing and clearing a place, picks out of order, search with a typing mistake, rank change, squad mode, the result and the next draft.*
+*11 tests cover: the first look, preview and confirm, the second tap, undo, skipping bans, the reason for a pick, the own card and lane, changing and clearing a place, picks out of order, search with a typing mistake, rank change, the result and the next draft.*
 
 ### Coverage Report
 ```bash
 ./gradlew :composeApp:jacocoTestReport
 # Open: composeApp/build/reports/jacoco/jacocoTestReport/html/index.html
-# Result: 85% instruction, 76% branch (business logic scope)
+# Result: 84% instruction, 73% branch (business logic scope)
 ```
 
 ### Build Release APK
@@ -326,6 +346,13 @@ METAFORGE_KEY_PASSWORD=...
 # Output: composeApp/build/outputs/apk/release/composeApp-release.apk
 ```
 Tanpa keystore, release build ditandatangani dengan debug key. APK dengan key yang berbeda tidak bisa dipasang sebagai update, jadi simpan keystore yang sama untuk rilis berikutnya.
+
+### Build Windows Installer
+Butuh [Inno Setup 6](https://jrsoftware.org/isdl.php), dan JDK yang membawa `jpackage`.
+```bash
+./gradlew :composeApp:setup
+# Output: composeApp/build/installer/MetaForge-Setup-1.3.0.exe
+```
 
 ---
 
