@@ -9,13 +9,21 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
+import com.example.metaforge.data.local.HeroSnapshotSource
+import com.example.metaforge.data.local.MetaForgeDatabaseWrapper
+import com.example.metaforge.data.local.datastore.DraftPreferences
+import com.example.metaforge.data.remote.HeroMetaFetcher
 import com.example.metaforge.data.remote.api.MLBBApiService
+import com.example.metaforge.data.repository.DraftRepositoryImpl
+import com.example.metaforge.data.repository.HeroStatsRepositoryImpl
 import com.example.metaforge.domain.model.HeroRankData
 import com.example.metaforge.domain.model.MeasuredGain
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -39,6 +47,18 @@ fun clientAnswering(asked: MutableList<String> = mutableListOf(), answer: MockRe
 fun serviceAnswering(asked: MutableList<String> = mutableListOf(), answer: MockRequestHandler) =
     MLBBApiService(clientAnswering(asked, answer))
 
+/** The draft as the app keeps it, without a hero table and, unless something else is said, without the internet. */
+fun draftRepository(store: MemoryDataStore = MemoryDataStore(), answer: MockRequestHandler = { respondError(HttpStatusCode.NotFound) }): DraftRepositoryImpl {
+    val client = clientAnswering(answer = answer)
+    val api = MLBBApiService(client)
+    val prefs = DraftPreferences(store)
+    val snapshot = HeroSnapshotSource { "{}" }
+    return DraftRepositoryImpl(
+        prefs, MetaForgeDatabaseWrapper(NoDatabase), api, HeroStatsRepositoryImpl(api, prefs, snapshot),
+        HeroMetaFetcher(client, store, snapshot), snapshot
+    )
+}
+
 /** For tests that must not depend on the hero table: every statement fails. */
 object NoDatabase : SqlDriver {
     private fun none(): Nothing = error("There is no database in this test")
@@ -57,9 +77,11 @@ object NoDatabase : SqlDriver {
 // ─── Heroes ──────────────────────────────────────────────────────────────────
 
 /** One entry of the hero-meta JSON; [losesTo] and [worksWith] are hero ids. */
-fun metaHero(id: Int, name: String, lane: String = "Gold Lane", losesTo: List<Int> = emptyList(), worksWith: List<Int> = emptyList()): String {
+fun metaHero(
+    id: Int, name: String, lane: String = "Gold Lane", losesTo: List<Int> = emptyList(), worksWith: List<Int> = emptyList(), role: String = "Marksman"
+): String {
     fun ids(list: List<Int>) = list.joinToString(",") { """{"heroid":$it,"heroname":""}""" }
-    return """{"hero_name":"$name","mlid":"$id","portrait":"","laning":["$lane"],"class":"Marksman","speciality":[],
+    return """{"hero_name":"$name","mlid":"$id","portrait":"","laning":["$lane"],"class":"$role","speciality":[],
         "counters":[${ids(losesTo)}],"synergies":[${ids(worksWith)}]}"""
 }
 

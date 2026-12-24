@@ -52,6 +52,7 @@ private fun grey(light: Float) = ColorFilter.colorMatrix(ColorMatrix().apply {
  *
  * @param top cut the upper edge instead of the lower one, so that two rows interlock
  * @param focus how far down the picture the crop looks, 0 = its top
+ * @param edge another colour for the strip, for places where it says something else than the tier
  */
 @Composable
 fun HeroCut(
@@ -63,11 +64,12 @@ fun HeroCut(
     strip: Dp = 5.dp,
     focus: Float = 0.08f,
     slant: Float = SLANT,
-    look: Look = Look.IN_PLAY
+    look: Look = Look.IN_PLAY,
+    edge: Color? = tier?.let(MFColors::tier)
 ) {
     Box(modifier) {
-        if (tier != null) Box(Modifier.fillMaxSize().background(if (look == Look.GONE) MFColors.Plate else MFColors.tier(tier), CutShape(top, slant = slant)))
-        val shape = CutShape(top, if (tier != null) strip else 0.dp, slant)
+        if (edge != null) Box(Modifier.fillMaxSize().background(if (look == Look.GONE) MFColors.Plate else edge, CutShape(top, slant = slant)))
+        val shape = CutShape(top, if (edge != null) strip else 0.dp, slant)
         HeroPicture(picture, name, Modifier.fillMaxSize().clip(shape), focus, look)
     }
 }

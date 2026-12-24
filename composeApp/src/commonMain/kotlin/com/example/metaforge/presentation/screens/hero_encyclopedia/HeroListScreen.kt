@@ -10,6 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,28 +38,28 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.metaforge.core.util.asPercent
 import com.example.metaforge.core.util.bottomBar
-import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.core.util.meantBy
 import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.domain.model.HeroTier
 import com.example.metaforge.domain.model.RankTier
-import com.example.metaforge.domain.model.TimePeriod
 import com.example.metaforge.domain.model.StatsScope
+import com.example.metaforge.domain.model.TimePeriod
 import com.example.metaforge.presentation.components.BladeScale
-import com.example.metaforge.presentation.components.ChoicePlate
 import com.example.metaforge.presentation.components.ErrorMessage
 import com.example.metaforge.presentation.components.Heat
+import com.example.metaforge.presentation.components.HeroCard
 import com.example.metaforge.presentation.components.HeroCut
-import com.example.metaforge.presentation.components.LaneGlyph
-import com.example.metaforge.presentation.components.LanesOnMap
+import com.example.metaforge.presentation.components.LaneChips
 import com.example.metaforge.presentation.components.LoadingIndicator
 import com.example.metaforge.presentation.components.ScreenHead
+import com.example.metaforge.presentation.components.SearchField
 import com.example.metaforge.presentation.components.Segments
 import com.example.metaforge.presentation.components.SignIcon
 import com.example.metaforge.presentation.components.Signs
+import com.example.metaforge.presentation.components.isOnItsSide
 import com.example.metaforge.presentation.components.pressScale
-import com.example.metaforge.presentation.components.shortName
+import com.example.metaforge.presentation.components.rememberHeroSearch
 import com.example.metaforge.presentation.components.steelAlong
-import com.example.metaforge.presentation.screens.hero_select.components.HeroCard
 import com.example.metaforge.ui.theme.MFColors
 import com.example.metaforge.ui.theme.MFType
 import com.example.metaforge.ui.theme.capped
@@ -64,44 +68,73 @@ import org.koin.compose.viewmodel.koinViewModel
 private val Rail = 40.dp
 
 /**
- * Every hero, either tier by tier along the blade or ranked by one figure.
+ * Every hero, either from the strongest to the weakest along the blade or ranked by one figure.
  *
  * @param startTier the tier the list opens at, null for its top
  */
 @Composable
 fun HeroListScreen(
     onNavigateToHeroInfo: (Int) -> Unit,
-    onNavigateBack: () -> Unit,
     startTier: HeroTier? = null,
     viewModel: TierListViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var isOpen by rememberSaveable { mutableStateOf(false) }
+    val search = rememberHeroSearch(viewModel::search)
 
-    Column(Modifier.fillMaxSize().background(MFColors.Ink).statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MFColors.Ink).statusBarsPadding()) {
+        // Asked before the keyboard takes its part: the field must not move while somebody types.
+        val isWide = isOnItsSide
         val ready = uiState as? TierListUiState.Ready
-        ScreenHead("Tier list", onNavigateBack) {
-            if (ready != null) ScopeButton(ready.scope, isOpen) { isOpen = !isOpen }
+        val field: @Composable (Modifier) -> Unit = { modifier ->
+            SearchField(search, modifier, onEnter = { ready?.found?.meantBy(ready.query)?.let { onNavigateToHeroInfo(it.id) } })
         }
-        when (val state = uiState) {
-            TierListUiState.Loading -> LoadingIndicator()
-            is TierListUiState.Error -> ErrorMessage(state.message, Modifier.fillMaxSize(), onRetry = viewModel::retry)
-            is TierListUiState.Ready -> Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
-                AnimatedVisibility(isOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                    ScopePanel(state, viewModel::showScope, viewModel::sortBy)
-                }
-                LaneFilter(state.selectedLane, viewModel::filterByLane)
-                if (state.notice != null) Text(
-                    state.notice, style = MFType.text(14.sp), color = MFColors.RedText,
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)
-                )
-                Box(Modifier.weight(1f)) {
-                    if (state.sort == HeroSort.TIER) Tiers(state.filteredHeroes, startTier, onNavigateToHeroInfo)
-                    else Ranking(state.filteredHeroes, state.sort, onNavigateToHeroInfo)
-                    if (state.isUpdating) Heat(Modifier.fillMaxWidth().height(4.dp))
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime), horizontalAlignment = Alignment.CenterHorizontally) {
+            ScreenHead("Heroes", onBack = null) {
+                if (ready != null && isWide) field(Modifier.width(240.dp).padding(end = 6.dp))
+                if (ready != null && !search.isOpen) ScopeButton(ready.scope, isOpen) { isOpen = !isOpen }
+            }
+            when (val state = uiState) {
+                TierListUiState.Loading -> LoadingIndicator(message = "Getting the heroes")
+                is TierListUiState.Error -> ErrorMessage(state.message, Modifier.fillMaxSize(), onRetry = viewModel::retry)
+                is TierListUiState.Ready -> Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f)) {
+                    if (!search.isOpen) {
+                        AnimatedVisibility(isOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                            ScopePanel(state, viewModel::showScope, viewModel::sortBy)
+                        }
+                        LaneChips(setOfNotNull(state.selectedLane), viewModel::filterByLane, Modifier.padding(horizontal = 16.dp))
+                        Text(
+                            state.notice ?: state.sort.words, style = MFType.text(14.sp.capped(1.3f)), color = if (state.notice != null) MFColors.RedText else MFColors.Dim,
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 7.dp)
+                        )
+                    }
+                    Box(Modifier.weight(1f)) {
+                        when {
+                            search.isOpen -> Found(state, onNavigateToHeroInfo)
+                            state.sort == HeroSort.TIER -> Tiers(state.filteredHeroes, startTier, onNavigateToHeroInfo)
+                            else -> Ranking(state.filteredHeroes, state.sort, onNavigateToHeroInfo)
+                        }
+                        if (state.isUpdating) Heat(Modifier.fillMaxWidth().height(4.dp))
+                    }
+                    if (!isWide) field(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
                 }
             }
         }
+    }
+}
+
+/** What the search finds; everybody, from A to Z, until there is a letter. */
+@Composable
+private fun Found(state: TierListUiState.Ready, onHero: (Int) -> Unit) {
+    val heroes = if (state.query.isBlank()) remember(state.heroes) { state.heroes.sortedBy { it.name } } else state.found
+    if (heroes.isEmpty()) Text("No hero has a name like “${state.query.trim()}”.", style = MFType.text(16.sp), color = MFColors.Text, modifier = Modifier.padding(16.dp))
+    val grid = rememberLazyGridState()
+    LaunchedEffect(state.query) { grid.scrollToItem(0) }
+    LazyVerticalGrid(
+        GridCells.Adaptive(60.dp), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(heroes, key = { it.id }) { hero -> HeroCard(hero, { onHero(hero.id) }, ratio = 1f) }
     }
 }
 
@@ -111,11 +144,11 @@ fun HeroListScreen(
 @Composable
 private fun ScopeButton(scope: StatsScope, isOpen: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.heightIn(min = 48.dp).pressScale(label = if (isOpen) "Hide the choices" else "Choose rank, days and order", onClick = onClick)
-            .padding(start = 8.dp, end = 12.dp),
+        Modifier.padding(end = 12.dp).pressScale(label = if (isOpen) "Hide the choices" else "Choose rank, days and order", onClick = onClick)
+            .background(MFColors.Plate).heightIn(min = 48.dp).padding(start = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("${scope.rank.shortName}, ${scope.period.label}", style = MFType.text(15.sp.capped()), color = MFColors.Text, maxLines = 1)
+        Text("${scope.rank.shortName}, ${scope.period.label}", style = MFType.strong(15.sp.capped()), color = MFColors.Text, maxLines = 1)
         SignIcon(if (isOpen) Signs.Up else Signs.Down, MFColors.Text, Modifier.size(20.dp))
     }
 }
@@ -130,24 +163,14 @@ private fun ScopePanel(state: TierListUiState.Ready, onScope: (StatsScope) -> Un
     // What was tapped shows at once, the figures follow when they are there.
     var wanted by remember(state.scope, state.notice) { mutableStateOf(state.scope) }
     fun want(scope: StatsScope) { wanted = scope; onScope(scope) }
-    Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Segments(ranks.map { it.shortName }, ranks.indexOf(wanted.rank), { want(wanted.copy(rank = ranks[it])) })
-        Segments(periods.map { it.label }, periods.indexOf(wanted.period), { want(wanted.copy(period = periods[it])) })
-        Segments(HeroSort.entries.map { it.label }, state.sort.ordinal, { onSort(HeroSort.entries[it]) })
+    @Composable fun Choice(title: String, segments: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, style = MFType.text(14.sp), color = MFColors.Dim)
+        segments()
     }
-}
-
-@Composable
-private fun LaneFilter(selected: HeroLane?, onSelect: (HeroLane) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        LanesOnMap.forEach { lane ->
-            ChoicePlate(lane == selected, { onSelect(lane) }, Modifier.weight(1f).heightIn(min = 60.dp)) { ink ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LaneGlyph(lane, ink, size = 23.dp)
-                    Text(lane.shortName, style = MFType.strong(13.sp.capped()), color = ink, maxLines = 1)
-                }
-            }
-        }
+    Column(Modifier.padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choice("Order by") { Segments(HeroSort.entries.map { it.label }, state.sort.ordinal, { onSort(HeroSort.entries[it]) }) }
+        Choice("Matches in this rank") { Segments(ranks.map { it.shortName }, ranks.indexOf(wanted.rank), { want(wanted.copy(rank = ranks[it])) }) }
+        Choice("Played in the last") { Segments(periods.map { it.label }, periods.indexOf(wanted.period), { want(wanted.copy(period = periods[it])) }) }
     }
 }
 

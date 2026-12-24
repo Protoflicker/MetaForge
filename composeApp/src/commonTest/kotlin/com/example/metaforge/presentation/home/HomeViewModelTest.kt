@@ -4,22 +4,19 @@ import com.example.metaforge.MemoryDataStore
 import com.example.metaforge.data.local.HeroMetaService
 import com.example.metaforge.data.local.HeroSnapshotSource
 import com.example.metaforge.data.local.datastore.DraftPreferences
+import com.example.metaforge.domain.model.DraftPlace
 import com.example.metaforge.domain.model.DraftPlan
-import com.example.metaforge.domain.model.DraftState
 import com.example.metaforge.domain.model.Hero
 import com.example.metaforge.domain.model.HeroLane
-import com.example.metaforge.domain.repository.DraftRepository
+import com.example.metaforge.draftRepository
 import com.example.metaforge.metaHero
 import com.example.metaforge.metaJson
-import com.example.metaforge.presentation.screens.home.HomeUiState
+import com.example.metaforge.presentation.screens.home.Figures
 import com.example.metaforge.presentation.screens.home.HomeViewModel
-import com.example.metaforge.presentation.screens.home.RunningDraft
+import com.example.metaforge.presentation.screens.home.LastDraft
 import com.example.metaforge.rates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -28,36 +25,25 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Unit tests for [HomeViewModel]: the heroes on the map, the date of the figures and the draft in progress. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
 
-    private class FakeDraftRepository : DraftRepository {
-        val state = MutableStateFlow(DraftState())
-        val plan = MutableStateFlow<DraftPlan?>(null)
-        override fun getDraftState(): Flow<DraftState> = state
-        override fun getPlan(): Flow<DraftPlan?> = plan
-        override fun getAllHeroes(): Flow<List<Hero>> = flowOf(emptyList())
-        override suspend fun syncHeroes() {}
-        override suspend fun pickHero(slotIndex: Int, isAlly: Boolean, hero: Hero?) {}
-        override suspend fun banHero(slotIndex: Int, isAlly: Boolean, hero: Hero?) {}
-        override suspend fun clearDraft() {}
-        override suspend fun setFirstPick(isFirstPick: Boolean) {}
-        override suspend fun setBanCountPerSide(count: Int) {}
-    }
-
-    private val drafts = FakeDraftRepository()
+    private val drafts = draftRepository()
+    private var problem: Exception? = null
     private val prefs = DraftPreferences(MemoryDataStore())
     private val service = HeroMetaService(
-        jsonLoader = { metaJson(metaHero(1, "Miya"), metaHero(2, "Bruno"), metaHero(3, "Atlas", lane = "Roam"), metaHero(4, "Dori", lane = "Mid Lane")) },
+        jsonLoader = { problem?.let { throw it }; metaJson(metaHero(1, "Miya"), metaHero(2, "Bruno"), metaHero(3, "Atlas", lane = "Roam"), metaHero(4, "Dori", lane = "Mid Lane")) },
         rankDataLoader = { mapOf(rates(1, win = 0.50, pick = 0.03), rates(2, win = 0.56), rates(3, win = 0.49, ban = 0.8)) }
     )
 
     private fun home() = HomeViewModel(service, drafts, prefs, HeroSnapshotSource { """{"at":1000}""" })
-    private val HomeViewModel.ready get() = assertIs<HomeUiState.Ready>(uiState.value)
+    private val HomeViewModel.ready get() = assertIs<Figures.Ready>(uiState.value.figures)
 
     @BeforeTest
     fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
@@ -84,14 +70,37 @@ class HomeViewModelTest {
     @Test
     fun `a draft in progress can be continued and an empty one is not offered`() = runTest {
         val home = home()
-        drafts.plan.value = DraftPlan(rank = "Epic")
-        assertNull(home.ready.draft)
+        assertNull(home.uiState.value.draft, "nobody drafted on this phone yet")
+
+        drafts.startDraft()
+        assertEquals(LastDraft(DraftPlan(), banned = 0, picked = 0, isComplete = false), home.uiState.value.draft)
+        assertFalse(home.uiState.value.draft!!.isRunning)
 
         val ling = Hero(id = 84, name = "Ling", lane = HeroLane.JUNGLE)
-        drafts.state.value = DraftState().pickAlly(0, ling)
-        assertEquals(RunningDraft(DraftPlan(rank = "Epic"), picked = 1, isComplete = false), home.ready.draft)
+        drafts.step { it.put(DraftPlace.Ban(0), ling) }
+        assertTrue(home.uiState.value.draft!!.isRunning)
+    }
 
-        drafts.state.value = DraftState()
-        assertNull(home.ready.draft)
+    @Test
+    fun `a finished draft makes room for the next one`() = runTest {
+        val home = home()
+        drafts.startDraft()
+        drafts.step { it.copy(bansClosed = true).put(DraftPlace.Pick(true, 0), Hero(id = 84, name = "Ling", lane = HeroLane.JUNGLE)) }
+        drafts.step { state -> state.pass(state.waves().flatten()) }
+        assertEquals(LastDraft(DraftPlan(), banned = 0, picked = 1, isComplete = true), home.uiState.value.draft)
+        assertFalse(home.uiState.value.draft!!.isRunning)
+    }
+
+    @Test
+    fun `the way into a draft is there when the heroes can not be loaded`() = runTest {
+        problem = IllegalStateException("The heroes are gone.")
+        drafts.startDraft()
+        val home = home()
+        assertEquals("The heroes are gone.", assertIs<Figures.Error>(home.uiState.value.figures).message)
+        assertEquals("Mythic", home.uiState.value.draft?.plan?.rank)
+
+        problem = null
+        home.retry()
+        assertEquals("Atlas", home.ready.mostBanned?.name)
     }
 }

@@ -40,6 +40,10 @@ object MFColors {
     /** The enemy's side while nothing happens there. */
     val RedPlate get() = pick(0xFF3A2536, 0xFFE9CDD3)
     val OnSide = Color.White
+    /** The band that says whose turn it is: deep enough for small white letters. */
+    val OwnTurn   = Color(0xFF1767B8)
+    val TeamTurn  = Color(0xFF1D4F7F)
+    val EnemyTurn = Color(0xFFB4303D)
 
     // ── Tiers ─────────────────────────────────────────────────────────────────
     val TierSS get() = pick(0xFFF4D67E, 0xFFE9BC4A)

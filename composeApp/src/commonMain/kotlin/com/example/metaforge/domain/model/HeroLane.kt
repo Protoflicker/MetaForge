@@ -1,13 +1,17 @@
 package com.example.metaforge.domain.model
 
-enum class HeroLane(val displayName: String) {
-    EXP_LANE("EXP Lane"),
-    GOLD_LANE("Gold Lane"),
-    MID_LANE("Mid Lane"),
-    JUNGLE("Jungle"),
-    ROAM("Roam");
+/** @param shortName for buttons and other narrow places */
+enum class HeroLane(val displayName: String, val shortName: String) {
+    EXP_LANE("EXP Lane", "EXP"),
+    GOLD_LANE("Gold Lane", "Gold"),
+    MID_LANE("Mid Lane", "Mid"),
+    JUNGLE("Jungle", "Jungle"),
+    ROAM("Roam", "Roam");
 
     companion object {
+        /** In the order they lie on the map, top to bottom. */
+        val OnMap = listOf(EXP_LANE, JUNGLE, MID_LANE, ROAM, GOLD_LANE)
+
         /** Reads a lane out of any of the spellings the data sources use; null when it is none of them. */
         fun fromText(text: String): HeroLane? {
             val t = text.lowercase()

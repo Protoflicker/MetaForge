@@ -74,6 +74,14 @@ class TierListViewModelTest {
     }
 
     @Test
+    fun `the search looks in every lane and leaves the list alone`() = runTest {
+        val list = TierListViewModel(service, prefs).apply { filterByLane(HeroLane.ROAM); search("lign") }
+        assertEquals(listOf("Ling"), list.ready.found.map { it.name })
+        assertEquals(listOf("Atlas", "Dori"), list.names)
+        assertEquals(emptyList(), list.apply { search(" ") }.ready.found)
+    }
+
+    @Test
     fun `another rank and period are remembered`() = runTest {
         val wanted = StatsScope(RankTier.LEGEND, TimePeriod.LAST_30_DAYS)
         val list = TierListViewModel(service, prefs).apply { showScope(wanted) }

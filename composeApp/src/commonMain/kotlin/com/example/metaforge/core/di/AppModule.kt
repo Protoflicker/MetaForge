@@ -19,9 +19,7 @@ import com.example.metaforge.domain.repository.DraftRepository
 import com.example.metaforge.domain.repository.HeroStatsRepository
 import com.example.metaforge.presentation.screens.counterpick.CounterPickViewModel
 import com.example.metaforge.presentation.screens.draft_arena.DraftViewModel
-import com.example.metaforge.presentation.screens.draft_setup.DraftSetupViewModel
 import com.example.metaforge.presentation.screens.hero_encyclopedia.TierListViewModel
-import com.example.metaforge.presentation.screens.hero_select.HeroSelectViewModel
 import com.example.metaforge.presentation.screens.heroselect.HeroInfoViewModel
 import com.example.metaforge.presentation.screens.home.HomeViewModel
 import com.example.metaforge.presentation.screens.settings.SettingsViewModel
@@ -86,9 +84,7 @@ val appModule = module {
 
     // ViewModels
     factory { HomeViewModel(get(), get(), get(), get()) }
-    factory { DraftSetupViewModel() }
     factory { DraftViewModel(get<DraftRepository>(), get<HeroMetaService>()) }
-    factory { HeroSelectViewModel(get<DraftRepository>(), get<HeroMetaService>()) }
     factory { CounterPickViewModel(get<DraftRepository>()) }
     factory { TierListViewModel(get<HeroMetaService>(), get()) }
     factory { HeroInfoViewModel(get<HeroMetaService>(), get(), get(), get()) }

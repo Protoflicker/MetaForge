@@ -31,7 +31,7 @@ import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun SettingsScreen(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
+fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showsLicences by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState() // Up here, so that the page is where it was after the licences.
@@ -43,7 +43,7 @@ fun SettingsScreen(onNavigateBack: () -> Unit, viewModel: SettingsViewModel = ko
             Licences()
             return@Column
         }
-        ScreenHead("Settings", onNavigateBack)
+        ScreenHead("Settings", onBack = null)
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).widthIn(max = 520.dp).navigationBarsPadding()
                 .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 24.dp),

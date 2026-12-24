@@ -2,6 +2,7 @@ package com.example.metaforge.presentation.screens.hero_encyclopedia
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.metaforge.core.util.searchByName
 import com.example.metaforge.data.local.HeroMetaService
 import com.example.metaforge.data.local.datastore.DraftPreferences
 import com.example.metaforge.domain.model.HeroLane
@@ -18,7 +19,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class HeroSort(val label: String) { TIER("Tier"), WIN_RATE("Wins"), BAN_RATE("Banned"), PICK_RATE("Picked") }
+/** @param words what the order and its numbers mean */
+enum class HeroSort(val label: String, val words: String) {
+    TIER("Strength", "Strongest first. Wins, bans and picks count together."),
+    WIN_RATE("Wins", "How many of its matches a hero wins."),
+    BAN_RATE("Banned", "In how many matches a hero is banned."),
+    PICK_RATE("Picked", "How many of all picks are this hero.")
+}
 
 sealed interface TierListUiState {
     data object Loading : TierListUiState
@@ -31,8 +38,12 @@ sealed interface TierListUiState {
         /** Figures of another rank or period are on their way. */
         val isUpdating: Boolean = false,
         /** Why the last switch did not work, null when it did. */
-        val notice: String? = null
+        val notice: String? = null,
+        val query: String = ""
     ) : TierListUiState {
+        /** What the search finds, in every lane. */
+        val found: List<HeroMetaEntry> by lazy { if (query.isBlank()) emptyList() else heroes.sortedBy { it.name }.searchByName(query) { it.name } }
+
         val filteredHeroes: List<HeroMetaEntry> = heroes
             .filter { selectedLane == null || selectedLane in it.lanes }
             .let { list ->
@@ -72,7 +83,7 @@ class TierListViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (_uiState.value !is TierListUiState.Ready) _uiState.value = TierListUiState.Error(e.message ?: "Failed to load hero data")
+            if (_uiState.value !is TierListUiState.Ready) _uiState.value = TierListUiState.Error(e.message ?: "The heroes could not be loaded.")
         }
     }
 
@@ -83,6 +94,8 @@ class TierListViewModel(
 
     /** Shows one lane; the same lane again shows all of them. */
     fun filterByLane(lane: HeroLane?) = change { it.copy(selectedLane = if (it.selectedLane == lane) null else lane) }
+
+    fun search(query: String) = change { it.copy(query = query) }
 
     fun sortBy(sort: HeroSort) = change { it.copy(sort = sort) }
 

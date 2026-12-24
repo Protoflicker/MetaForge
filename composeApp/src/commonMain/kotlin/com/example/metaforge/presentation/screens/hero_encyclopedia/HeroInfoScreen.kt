@@ -47,6 +47,7 @@ import com.example.metaforge.presentation.components.EmptyCut
 import com.example.metaforge.presentation.components.ErrorMessage
 import com.example.metaforge.presentation.components.FittingText
 import com.example.metaforge.presentation.components.Heat
+import com.example.metaforge.presentation.components.HeroCard
 import com.example.metaforge.presentation.components.HeroCut
 import com.example.metaforge.presentation.components.LaneGlyph
 import com.example.metaforge.presentation.components.LoadingIndicator
@@ -57,7 +58,6 @@ import com.example.metaforge.presentation.components.ScreenHead
 import com.example.metaforge.presentation.components.Signs
 import com.example.metaforge.presentation.components.Tool
 import com.example.metaforge.presentation.components.isOnItsSide
-import com.example.metaforge.presentation.screens.hero_select.components.HeroCard
 import com.example.metaforge.presentation.screens.heroselect.HeroInfoUiState
 import com.example.metaforge.presentation.screens.heroselect.HeroInfoViewModel
 import com.example.metaforge.presentation.screens.heroselect.Relation
@@ -87,7 +87,7 @@ fun HeroInfoScreen(
         if (hero == null) {
             Column(Modifier.statusBarsPadding()) {
                 ScreenHead("Hero", onNavigateBack)
-                state.message?.let { ErrorMessage(it) } ?: LoadingIndicator()
+                state.message?.let { ErrorMessage(it) } ?: LoadingIndicator(message = "Getting the hero")
             }
         } else if (isOnItsSide) {
             val artWidth = maxWidth * 0.4f
@@ -182,6 +182,13 @@ private fun rate(of: StatType, win: Float?, ban: Float?, pick: Float?) = when (o
     StatType.PICK_RATE -> pick
 }
 
+/** A rate as a sentence. */
+private fun meaning(figure: StatType, rate: Float, rank: String): String = when (figure) {
+    StatType.WIN_RATE -> "Wins ${rate.asPercent()} of its matches in $rank."
+    StatType.BAN_RATE -> "Is banned in ${rate.asPercent()} of $rank matches."
+    StatType.PICK_RATE -> "Is ${rate.asPercent()} of all picks in $rank."
+}
+
 private fun HeroMetaEntry.rate(of: StatType) = rate(of, winRate, banRate, pickRate)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -208,7 +215,7 @@ private fun About(state: HeroInfoUiState, hero: HeroMetaEntry, onRank: (RankTier
         if (hero.isRated) {
             Blade(26.dp, letters = 17.sp, marker = BladeScale.position(state.place, state.total))
             Spacer(Modifier.height(5.dp))
-            Text("${ordinal(state.place + 1)} of ${state.total} heroes in ${state.scope.words}", style = MFType.text(14.sp), color = MFColors.Dim)
+            Text("${ordinal(state.place + 1)} strongest of ${state.total} heroes in ${state.scope.words}", style = MFType.text(14.sp), color = MFColors.Dim)
         } else Text("Nobody has figures for this hero in ${state.scope.words} yet.", style = MFType.text(15.sp), color = MFColors.Dim)
 
         Spacer(Modifier.height(20.dp))
@@ -223,16 +230,19 @@ private fun About(state: HeroInfoUiState, hero: HeroMetaEntry, onRank: (RankTier
                 }
             }
         }
+        hero.rate(figure)?.let {
+            Text(meaning(figure, it, state.scope.rank.label), style = MFType.text(15.sp), color = MFColors.Text, modifier = Modifier.padding(top = 9.dp))
+        }
         val word = Figures.first { it.first == figure }.second
         Curve(state, figure, word)
         Ranks(state, hero, figure, onRank)
 
         val relations = state.relations
-        // The unit is explained once, where it first appears.
-        val unit = "win rate, in points".takeIf { relations?.beats.orEmpty().any { it.gain != null } }
-        Others("Beats", relations?.beats, onHero, unit)
-        Others("Loses to", relations?.losesTo, onHero)
-        Others("Works with", relations?.worksWith, onHero)
+        // The numbers are explained once, where they first appear.
+        val isMeasured = listOfNotNull(relations?.beats, relations?.losesTo, relations?.worksWith).any { list -> list.any { it.gain != null } }
+        Others("Strong against", relations?.beats, onHero, if (isMeasured) "The number says how many more of 100 matches it wins than usual." else null)
+        Others("Weak against", relations?.losesTo, onHero)
+        Others("Works well with", relations?.worksWith, onHero)
         Spacer(Modifier.height(26.dp))
         Credit()
         Spacer(Modifier.height(24.dp))
@@ -286,10 +296,11 @@ private fun Ranks(state: HeroInfoUiState, hero: HeroMetaEntry, figure: StatType,
 
 /** Five heroes in a row; empty plates keep their places until they are known. */
 @Composable
-private fun Others(title: String, heroes: List<Relation>?, onHero: (Int) -> Unit, note: String? = null) {
+private fun Others(title: String, heroes: List<Relation>?, onHero: (Int) -> Unit, about: String? = null) {
     if (heroes != null && heroes.isEmpty()) return
     Spacer(Modifier.height(24.dp))
-    PartHead(title, note = note)
+    PartHead(title)
+    if (about != null) Text(about, style = MFType.text(14.sp), color = MFColors.Dim, modifier = Modifier.padding(top = 2.dp))
     Spacer(Modifier.height(9.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         heroes?.forEach { (hero, gain) -> HeroCard(hero, { onHero(hero.id) }, Modifier.weight(1f), note = gain?.asPoints()) }

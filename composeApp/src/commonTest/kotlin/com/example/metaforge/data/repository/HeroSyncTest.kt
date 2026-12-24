@@ -3,8 +3,10 @@ package com.example.metaforge.data.repository
 import com.example.metaforge.MemoryDataStore
 import com.example.metaforge.data.local.HeroMetaService
 import com.example.metaforge.data.local.datastore.DraftPreferences
+import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.DraftState
 import com.example.metaforge.domain.model.Hero
+import com.example.metaforge.domain.repository.Draft
 import com.example.metaforge.domain.repository.DraftRepository
 import com.example.metaforge.metaJson
 import kotlinx.coroutines.flow.Flow
@@ -28,13 +30,12 @@ class HeroSyncTest {
             syncs++
             prefs.saveLastFetchedAt(Clock.System.now().toEpochMilliseconds())
         }
-        override fun getDraftState(): Flow<DraftState> = flowOf(DraftState())
+        override fun getDraft(): Flow<Draft> = flowOf(Draft())
         override fun getAllHeroes(): Flow<List<Hero>> = flowOf(emptyList())
-        override suspend fun pickHero(slotIndex: Int, isAlly: Boolean, hero: Hero?) {}
-        override suspend fun banHero(slotIndex: Int, isAlly: Boolean, hero: Hero?) {}
-        override suspend fun clearDraft() {}
-        override suspend fun setFirstPick(isFirstPick: Boolean) {}
-        override suspend fun setBanCountPerSide(count: Int) {}
+        override suspend fun startDraft() {}
+        override suspend fun changePlan(change: (DraftPlan) -> DraftPlan) {}
+        override suspend fun step(plan: (DraftPlan) -> DraftPlan, change: (DraftState) -> DraftState) {}
+        override suspend fun undo() {}
     }
 
     private val prefs = DraftPreferences(MemoryDataStore())

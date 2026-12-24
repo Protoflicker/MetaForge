@@ -1,18 +1,17 @@
 package com.example.metaforge.data.repository
 
 import com.example.metaforge.MemoryDataStore
-import com.example.metaforge.NoDatabase
-import com.example.metaforge.clientAnswering
-import com.example.metaforge.data.local.HeroSnapshotSource
-import com.example.metaforge.data.local.MetaForgeDatabaseWrapper
 import com.example.metaforge.data.local.datastore.DraftPreferences
-import com.example.metaforge.data.remote.HeroMetaFetcher
-import com.example.metaforge.data.remote.api.MLBBApiService
 import com.example.metaforge.data.remote.api.StatisticsUnavailable
+import com.example.metaforge.domain.model.DraftPlace
+import com.example.metaforge.domain.model.DraftPlace.Ban
+import com.example.metaforge.domain.model.DraftPlace.Pick
 import com.example.metaforge.domain.model.DraftPlan
-import com.example.metaforge.domain.model.DraftState
 import com.example.metaforge.domain.model.Hero
 import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.RankTier
+import com.example.metaforge.domain.model.StatsScope
+import com.example.metaforge.draftRepository
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
@@ -22,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -36,17 +36,11 @@ class DraftStorageTest {
     private val prefs = DraftPreferences(store)
 
     /** A new repository on the same store, like the app after it was closed. */
-    private fun open(answer: MockRequestHandler = { respondError(HttpStatusCode.NotFound) }): DraftRepositoryImpl {
-        val client = clientAnswering(answer = answer)
-        val api = MLBBApiService(client)
-        val snapshot = HeroSnapshotSource { "{}" }
-        return DraftRepositoryImpl(
-            prefs, MetaForgeDatabaseWrapper(NoDatabase), api, HeroStatsRepositoryImpl(api, prefs, snapshot),
-            HeroMetaFetcher(client, store, snapshot), snapshot
-        )
-    }
+    private fun open(answer: MockRequestHandler = { respondError(HttpStatusCode.NotFound) }) = draftRepository(store, answer)
 
-    private val plan = DraftPlan(rank = "Epic", partySize = 2, picks = setOf(1, 4), isFirstPick = false, lanes = setOf(HeroLane.JUNGLE, HeroLane.ROAM), banCount = 3)
+    private suspend fun DraftRepositoryImpl.now() = getDraft().first()
+    private suspend fun DraftRepositoryImpl.put(place: DraftPlace, hero: Hero) = step { it.put(place, hero) }
+
     private val ling = Hero(id = 84, name = "Ling", lane = HeroLane.JUNGLE, role = "Assassin", imageUrl = "ling.png", iconUrl = "ling.png",
         lanes = listOf(HeroLane.JUNGLE, HeroLane.EXP_LANE))
     private val miya = Hero(id = 1, name = "Miya", lane = HeroLane.GOLD_LANE)
@@ -54,50 +48,121 @@ class DraftStorageTest {
     // ─── The draft in progress ───────────────────────────────────────────────
 
     @Test
-    fun `a draft survives closing the app`() = runTest {
+    fun `a draft survives closing the app with everything that can be taken back`() = runTest {
         open().apply {
-            startDraft(plan)
-            banHero(0, isAlly = true, hero = miya)
-            setBansClosed(true)
-            pickHero(0, isAlly = false, hero = ling)
+            startDraft()
+            changePlan { DraftPlan("Epic", partySize = 2, picks = setOf(1, 4), isFirstPick = false, lanes = setOf(HeroLane.JUNGLE, HeroLane.ROAM)) }
+            put(Ban(0), miya)
+            step { it.copy(bansClosed = true) }
+            step { it.pass(listOf(Pick(false, 0))) }
+            put(Pick(true, 1), ling)
         }
+        val before = open().now()
+        assertEquals(DraftPlan("Epic", 2, setOf(1, 4), false, setOf(HeroLane.JUNGLE, HeroLane.ROAM), 3), before.plan)
+        assertEquals(ling, before.state.allySlots[1])
+        assertEquals(listOf(miya), before.state.bans)
+        assertEquals(setOf(Pick(false, 0)), before.state.passed)
+        assertEquals(6, before.state.banPlaces)
+        assertFalse(before.state.isUserFirstPick)
 
-        val again = open()
-
-        val state = again.getDraftState().first()
-        assertEquals(plan, again.getPlan().first())
-        assertEquals(ling, state.enemySlots[0])
-        assertEquals(miya, state.allyBans[0])
-        assertEquals(3, state.banCountPerSide)
-        assertTrue(state.bansClosed && !state.isUserFirstPick)
+        // The app is closed before every single step back.
+        repeat(4) { open().undo() }
+        val start = open().now()
+        assertTrue(start.state.isEmpty && !start.state.bansClosed && start.state.passed.isEmpty())
+        assertFalse(start.canUndo)
+        assertEquals("Epic", start.plan.rank, "the set-up is no step")
     }
 
     @Test
-    fun `starting a draft clears the board`() = runTest {
-        val repository = open().apply { startDraft(plan); banHero(0, isAlly = true, hero = miya) }
-        repository.startDraft(plan.copy(rank = "Legend", banCount = 4))
-        assertTrue(repository.getDraftState().first().isEmpty)
-        assertEquals(4, repository.getDraftState().first().banCountPerSide)
+    fun `a new draft keeps rank, party and lanes and asks for the place again`() = runTest {
+        val repository = open().apply {
+            startDraft()
+            changePlan { DraftPlan("Legend", picks = setOf(3), isFirstPick = false, lanes = setOf(HeroLane.MID_LANE)) }
+            startDraft()
+        }
+        assertEquals(DraftPlan("Legend", lanes = setOf(HeroLane.MID_LANE)), repository.now().plan)
+        assertEquals(8, repository.now().state.banPlaces)
+        assertTrue(repository.now().state.isUserFirstPick)
     }
 
     @Test
-    fun `resetting keeps the plan and the side`() = runTest {
-        val repository = open().apply { startDraft(plan); setBansClosed(true); pickHero(0, isAlly = false, hero = ling); clearDraft() }
-        assertEquals(DraftState(isUserFirstPick = false, banCountPerSide = 3), repository.getDraftState().first())
-        assertEquals(plan, repository.getPlan().first())
+    fun `an unfinished draft comes back when a new one was started by mistake`() = runTest {
+        val repository = open().apply {
+            startDraft()
+            changePlan { it.copy(picks = setOf(2), isFirstPick = false) }
+            put(Ban(0), miya)
+            startDraft()
+        }
+        assertTrue(repository.now().state.isEmpty)
+        repository.undo()
+        assertEquals(listOf(miya), repository.now().state.bans)
+        assertEquals(setOf(2) to false, repository.now().plan.let { it.picks to it.isFirstPick })
+    }
+
+    @Test
+    fun `a finished draft is over when the next one begins`() = runTest {
+        val repository = open().apply {
+            startDraft()
+            step { it.copy(bansClosed = true) }
+            put(Pick(true, 0), ling)
+            step { state -> state.pass(state.waves().flatten()) }
+            assertTrue(now().state.isComplete)
+            startDraft()
+        }
+        assertFalse(repository.now().canUndo)
+    }
+
+    @Test
+    fun `a step that settles the own place takes it back too`() = runTest {
+        val repository = open().apply {
+            startDraft()
+            step({ it.withPlace(1) }) { it.put(Pick(true, 0), ling) }
+        }
+        assertEquals(setOf(1), repository.now().plan.picks)
+        repository.undo()
+        assertEquals(emptySet(), repository.now().plan.picks)
+    }
+
+    @Test
+    fun `the first draft has the rank whose figures the player looks at`() = runTest {
+        prefs.saveStatsScope(StatsScope(RankTier.EPIC))
+        assertEquals("Epic", open().apply { startDraft() }.now().plan.rank)
+    }
+
+    @Test
+    fun `glory drafts like mythic`() = runTest {
+        prefs.saveStatsScope(StatsScope(RankTier.GLORY))
+        assertEquals(DraftPlan("Mythic"), open().apply { startDraft() }.now().plan)
+    }
+
+    @Test
+    fun `a draft that version 1 1 saved still opens`() = runTest {
+        val hero = { id: Int, name: String -> """{"id":$id,"name":"$name","lanes":["JUNGLE"],"role":"Assassin","picture":"$name.png"}""" }
+        prefs.saveLastDraft(
+            """{"rank":"Epic","partySize":1,"picks":[3],"isFirstPick":false,"lanes":["JUNGLE"],"banCount":3,"bansClosed":true,
+            "ally":[${hero(1, "Miya")},null,null,null,null],"enemy":[${hero(84, "Ling")},null,null,null,null],
+            "allyBans":[${hero(5, "Eudora")},null,${hero(6, "Tigreal")},null,null],"enemyBans":[null,${hero(5, "Eudora")},${hero(7, "Akai")},null,null]}"""
+        )
+        val (plan, state, canUndo) = open().now()
+        assertEquals(DraftPlan("Epic", 1, setOf(3), false, setOf(HeroLane.JUNGLE), 3), plan)
+        // Both teams had banned Eudora.
+        assertEquals(listOf("Eudora", "Tigreal", "Akai"), state.bans.map { it.name })
+        assertEquals(listOf("Miya", "Ling"), state.picked.map { it.name })
+        assertEquals("Miya.png", state.allySlots[0]?.imageUrl)
+        assertEquals(listOf(Pick(true, 1)), state.turn())
+        assertFalse(canUndo)
     }
 
     @Test
     fun `there is no draft before one was started`() = runTest {
-        open().banHero(0, isAlly = true, hero = miya)
-        assertNull(open().getPlan().first())
+        assertFalse(open().now().isStarted)
         assertNull(prefs.getLastDraft().first())
     }
 
     @Test
     fun `a damaged copy is an empty board`() = runTest {
         prefs.saveLastDraft("{\"rank\":")
-        assertTrue(open().getDraftState().first().isEmpty)
+        assertTrue(open().now().state.isEmpty)
     }
 
     // ─── Syncing ─────────────────────────────────────────────────────────────

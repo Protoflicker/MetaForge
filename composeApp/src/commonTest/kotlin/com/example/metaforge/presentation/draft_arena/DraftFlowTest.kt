@@ -1,26 +1,19 @@
 package com.example.metaforge.presentation.draft_arena
 
 import com.example.metaforge.MemoryDataStore
-import com.example.metaforge.NoDatabase
-import com.example.metaforge.clientAnswering
 import com.example.metaforge.data.local.HeroMetaService
-import com.example.metaforge.data.local.HeroSnapshotSource
-import com.example.metaforge.data.local.MetaForgeDatabaseWrapper
-import com.example.metaforge.data.local.datastore.DraftPreferences
-import com.example.metaforge.data.remote.HeroMetaFetcher
-import com.example.metaforge.data.remote.api.MLBBApiService
-import com.example.metaforge.data.repository.DraftRepositoryImpl
-import com.example.metaforge.data.repository.HeroStatsRepositoryImpl
-import com.example.metaforge.domain.model.DraftState
+import com.example.metaforge.domain.model.DraftPlace.Ban
+import com.example.metaforge.domain.model.DraftPlace.Pick
+import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.draftRepository
 import com.example.metaforge.metaHero
 import com.example.metaforge.metaJson
-import com.example.metaforge.presentation.screens.draft_arena.DraftSlot
 import com.example.metaforge.presentation.screens.draft_arena.DraftUiState
 import com.example.metaforge.presentation.screens.draft_arena.DraftViewModel
+import com.example.metaforge.presentation.screens.draft_arena.Turn
+import com.example.metaforge.presentation.screens.draft_arena.Way
 import com.example.metaforge.rates
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -33,19 +26,37 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Whole drafts through [DraftViewModel] and the real repository: where the next hero goes,
- * and that every step can be taken back. [DraftViewModelTest] covers the suggestions.
+ * Whole drafts through [DraftViewModel] and the real repository, the way a player enters them:
+ * what the screen says at every step, where the next hero goes, and that every step can be taken back.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DraftFlowTest {
 
-    /** Hero 1 is the strongest, hero 12 the weakest. Hero 2 beats hero 1. */
-    private val heroes = (1..12).map { metaHero(it, "Hero $it", losesTo = if (it == 1) listOf(2) else emptyList()) }
-    private val figures = (1..12).associate { rates(it, win = 0.60 - it * 0.01) }
+    /** Hero 1 is the strongest, hero 24 the weakest. Hero 2 beats hero 1. Two heroes in a row share a lane. */
+    private val lanes = listOf("Exp Lane", "Jungle", "Mid Lane", "Roam", "Gold Lane")
+    private val heroes = (1..24).map { metaHero(it, "Hero $it", lane = lanes[(it - 1) / 2 % 5], losesTo = if (it == 1) listOf(2) else emptyList()) }
+    private val figures = (1..24).associate { rates(it, win = 0.60 - it * 0.01) }
+
+    private val store = MemoryDataStore()
+    private var problem: Exception? = null
+    private var clock = 0L
+
+    /** The app, opened on the same phone. A second passes between two taps. */
+    private fun open(pause: Long = 1000): DraftViewModel {
+        val service = HeroMetaService(jsonLoader = { problem?.let { throw it }; metaJson(*heroes.toTypedArray()) }, rankDataLoader = { figures })
+        return DraftViewModel(draftRepository(store), service) { clock += pause; clock }
+    }
+
+    private val DraftViewModel.ready get() = assertIs<DraftUiState.Ready>(uiState.value)
+    private fun DraftViewModel.tap(vararg ids: Int) = ids.forEach { choose(ready.heroes.getValue(it), suggestion = false) }
+    private fun DraftViewModel.toPicks() { while (ready.way == Way.TO_PICKS) goOn() }
+    private val DraftUiState.Ready.allies get() = board.allySlots.map { it?.id }
+    private val DraftUiState.Ready.enemies get() = board.enemySlots.map { it?.id }
 
     @BeforeTest
     fun setUp() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
@@ -53,163 +64,298 @@ class DraftFlowTest {
     @AfterTest
     fun tearDown() { Dispatchers.resetMain() }
 
-    private fun draft(partySize: Int = 1, picks: Set<Int> = setOf(1), isFirst: Boolean = true): DraftViewModel {
-        val store = MemoryDataStore()
-        val prefs = DraftPreferences(store)
-        val client = clientAnswering { respondError(HttpStatusCode.NotFound) }
-        val api = MLBBApiService(client)
-        val snapshot = HeroSnapshotSource { "{}" }
-        val repository = DraftRepositoryImpl(
-            prefs, MetaForgeDatabaseWrapper(NoDatabase), api, HeroStatsRepositoryImpl(api, prefs, snapshot),
-            HeroMetaFetcher(client, store, snapshot), snapshot
-        )
-        val service = HeroMetaService(jsonLoader = { metaJson(*heroes.toTypedArray()) }, rankDataLoader = { figures })
-        return DraftViewModel(repository, service).apply { setupDraft(partySize, picks, isFirst, setOf(HeroLane.GOLD_LANE), banCount = 3) }
-    }
-
-    private val DraftViewModel.ready get() = assertIs<DraftUiState.Ready>(uiState.value)
-    private val DraftViewModel.board get() = ready.draftState
-    private fun DraftViewModel.choose(vararg ids: Int) = ids.forEach { choose(ready.heroes.getValue(it)) }
-    private fun DraftState.ids() = listOf(allyBans, enemyBans, allySlots, enemySlots).map { side -> side.mapNotNull { it?.id } }
-
-    // ─── Where the next hero goes ────────────────────────────────────────────
+    // ─── Whole drafts ────────────────────────────────────────────────────────
 
     @Test
-    fun `own bans fill up first and the enemy's follow`() = runTest {
-        val draft = draft()
-        draft.choose(1, 2, 3)
-        assertEquals(DraftSlot(isBan = true, isAlly = false, index = 0), draft.ready.target)
-        // Both teams may ban the same hero.
-        draft.choose(1, 4, 5)
-        assertEquals(listOf(1, 2, 3) to listOf(1, 4, 5), draft.board.ids().let { it[0] to it[1] })
-        assertTrue(draft.board.isBanPhaseComplete)
-    }
+    fun `a whole draft in every rank with one tap per hero and all the way back`() = runTest {
+        for (rank in DraftPlan.Ranks) for (isFirst in listOf(true, false)) {
+            val draft = open().apply { startOver(); changePlan { it.withRank(rank).copy(isFirstPick = isFirst) } }
+            val start = draft.ready
+            val bans = DraftPlan.bansIn(rank) * 2
+            val said = mutableListOf(start.title)
+            repeat(bans + 10) { i ->
+                draft.tap(i + 1)
+                said += draft.ready.title
+            }
 
-    @Test
-    fun `picks follow the order of a ranked draft`() = runTest {
-        val draft = draft(picks = setOf(3))
-        draft.closeBans()
-        val order = (1..10).map { id -> draft.ready.target.let { "${if (it!!.isAlly) "own" else "enemy"} ${it.index + 1}" }.also { draft.choose(id) } }
-        // The own place comes before the team-mate's when both are open.
-        assertEquals(listOf("own 1", "enemy 1", "enemy 2", "own 3", "own 2", "enemy 3", "enemy 4", "own 4", "own 5", "enemy 5"), order)
-        assertTrue(draft.board.isComplete)
-        assertNull(draft.ready.target)
+            val picks = listOf("Your team picks", "Enemy picks 2", "Enemy picks", "Your team picks 2", "Your team picks").let { blue ->
+                val red = blue.map { if ("Enemy" in it) it.replace("Enemy picks", "Your team picks") else it.replace("Your team picks", "Enemy picks") }
+                if (isFirst) blue + blue.drop(1).take(2) + blue.drop(3).take(2) + red.first() else red + red.drop(1).take(2) + red.drop(3).take(2) + blue.first()
+            }
+            assertEquals(listOf("Bans") + (1 until bans).map { "Bans: $it of $bans" } + picks, said.dropLast(1), "$rank, own team first: $isFirst")
+            assertEquals(Turn.OVER to Way.NEW_DRAFT, draft.ready.turn to draft.ready.way)
+            assertNull(draft.ready.target)
+            assertEquals(3, draft.ready.result?.reasons?.size)
+
+            repeat(bans + 10) {
+                assertTrue(draft.ready.canUndo)
+                draft.undo()
+                said.removeLast()
+                assertEquals(said.last(), draft.ready.title)
+            }
+            assertEquals(start.copy(canUndo = false), draft.ready)
+        }
     }
 
     @Test
-    fun `a place the player points at comes first`() = runTest {
-        val draft = draft()
-        draft.touch(DraftSlot(isBan = true, isAlly = false, index = 2))
-        draft.choose(7)
-        assertEquals(7, draft.board.enemyBans[2]?.id)
-        // More enemy bans follow until the player points elsewhere.
-        assertEquals(DraftSlot(isBan = true, isAlly = false, index = 0), draft.ready.target)
+    fun `the first suggestions are there without a question`() = runTest {
+        val draft = open().ready
+        assertEquals(listOf("Hero 1", "Hero 2", "Hero 3"), draft.suggestions.map { it.hero.name })
+        assertEquals("Bans" to "Tap every hero that gets banned, by either team.", draft.title to draft.hint)
+        assertEquals(DraftPlan("Mythic"), draft.plan)
     }
 
     @Test
-    fun `a hero that is gone is not taken twice`() = runTest {
-        val draft = draft()
-        draft.choose(1, 1)
-        assertEquals(listOf(1), draft.board.ids()[0], "one team can't ban a hero twice")
-        draft.closeBans()
-        draft.choose(1)
-        assertTrue(draft.board.ids()[2].isEmpty(), "a banned hero can't be picked")
+    fun `the screen says what to do at every step`() = runTest {
+        val draft = open()
+        fun hint() = draft.ready.hint
+        draft.tap(1)
+        assertEquals("Tap the next banned hero. No more bans? Tap “To picks”.", hint())
+        draft.toPicks()
+        assertEquals("Tap the hero they take. Enemy picks first? Tap “Enemy”.", hint())
+        draft.tap(2)
+        assertEquals("Tap the 2 heroes they take.", hint())
+        draft.tap(3)
+        assertEquals("Tap the hero they take.", hint())
+        draft.tap(4)
+        assertEquals("Is it you? Take one of these three. If not, tap their hero.", hint())
+        draft.sayPlace(3)
+        assertEquals("Your pick" to "Take one of these three. Team-mate first? Tap their place.", draft.ready.title to hint())
+        draft.tap(5)
+        assertEquals("Team-mate picks" to "Tap the hero they take.", draft.ready.title to hint())
+        draft.goOn()
+        draft.tap(6, 7, 8)
+        draft.goOn()
+        draft.touch(Pick(true, 0))
+        assertEquals("Change Hero 2" to "Tap the right hero, or “Clear” to take Hero 2 out.", draft.ready.title to hint())
+        draft.letGo()
+        draft.goOn()
+        assertEquals("Something wrong? Tap a place to change it.", hint())
     }
 
-    // ─── Bans that ran out ───────────────────────────────────────────────────
+    // ─── Whose pick it is ────────────────────────────────────────────────────
 
     @Test
-    fun `picks can begin although bans are open and the way back stays open`() = runTest {
-        val draft = draft()
-        draft.choose(1)
-        draft.closeBans()
-        assertEquals(DraftSlot(isBan = false, isAlly = true, index = 0), draft.ready.target)
-
-        draft.touch(DraftSlot(isBan = true, isAlly = true, index = 1))
-        assertFalse(draft.board.isBanPhaseComplete)
-        assertEquals(DraftSlot(isBan = true, isAlly = true, index = 1), draft.ready.target)
-    }
-
-    // ─── Taking things back ──────────────────────────────────────────────────
-
-    @Test
-    fun `undo walks back through every kind of step`() = runTest {
-        val draft = draft()
-        val start = draft.board
-        draft.choose(1, 2)
-        draft.closeBans()
-        draft.choose(3)
-        draft.touch(DraftSlot(isBan = false, isAlly = true, index = 0))
-        draft.removeSelected()
-        assertTrue(draft.board.ids()[2].isEmpty())
+    fun `taking a suggestion says which place is the player's`() = runTest {
+        val draft = open().apply { toPicks(); tap(1, 5, 6) }
+        assertEquals(Turn.MAYBE_OWN, draft.ready.turn)
+        draft.choose(draft.ready.suggestions.first().hero, suggestion = true)
+        assertEquals(setOf(2), draft.ready.plan.picks)
+        assertEquals(Turn.TEAM, draft.ready.turn, "the other open place is a team-mate's now")
 
         draft.undo()
-        assertEquals(3, draft.board.allySlots[0]?.id, "the removed hero is back")
-        draft.undo()
-        assertNull(draft.board.allySlots[0])
-        draft.undo()
-        assertFalse(draft.board.bansClosed)
+        assertEquals(emptySet(), draft.ready.plan.picks)
+        assertEquals(Turn.MAYBE_OWN, draft.ready.turn)
+    }
+
+    @Test
+    fun `a hero from the list can be anybody's`() = runTest {
+        val draft = open().apply { toPicks(); tap(1) }
+        assertEquals(emptySet(), draft.ready.plan.picks)
+    }
+
+    @Test
+    fun `the own place comes before a team-mate's`() = runTest {
+        val draft = open().apply { sayPlace(3); toPicks(); tap(1, 2, 3) }
+        assertEquals(Turn.OWN to Pick(true, 2), draft.ready.turn to draft.ready.target)
+        assertEquals(3, draft.ready.suggestions.size)
+        draft.tap(4)
+        assertEquals(Turn.TEAM to Pick(true, 1), draft.ready.turn to draft.ready.target)
+        assertTrue(draft.ready.suggestions.isEmpty(), "the list has the room when somebody else picks")
+    }
+
+    @Test
+    fun `five friends get suggestions for every place`() = runTest {
+        val draft = open().apply { changePlan { it.withParty(5) }; toPicks() }
+        assertEquals("Your team picks" to Turn.OWN, draft.ready.title to draft.ready.turn)
+        draft.tap(1, 2, 3)
+        assertEquals("Your team picks 2", draft.ready.title)
+        assertEquals(3, draft.ready.suggestions.size)
+    }
+
+    @Test
+    fun `the enemy begins when the player says so`() = runTest {
+        val draft = open().apply { toPicks(); touchTeam(isAlly = false) }
+        assertFalse(draft.ready.plan.isFirstPick)
+        assertEquals(Turn.ENEMY to Pick(false, 0), draft.ready.turn to draft.ready.target)
+        draft.touchTeam(isAlly = true)
+        assertTrue(draft.ready.plan.isFirstPick)
+    }
+
+    // ─── In any order ────────────────────────────────────────────────────────
+
+    @Test
+    fun `any place can be filled at any time`() = runTest {
+        val draft = open().apply { toPicks(); touch(Pick(false, 3)) }
+        assertEquals("Enemy picks" to "Tap the hero for the lit place.", draft.ready.title to draft.ready.hint)
+        draft.tap(9)
+        assertEquals(listOf(null, null, null, 9, null), draft.ready.enemies)
+        // The draft goes on from there. What was left out before it is asked for at the end.
+        assertEquals(Pick(false, 2), draft.ready.target)
+        draft.tap(1, 2, 3, 4)
+        assertEquals(Pick(true, 0), draft.ready.target)
+        assertEquals("This was left out before. Tap the hero, or “Skip”.", draft.apply { changePlan { it.withPlace(5) } }.ready.hint)
+        draft.tap(5, 6, 7, 8, 10)
+        assertEquals(Turn.OVER, draft.ready.turn)
+        assertEquals(10, draft.ready.board.picked.size)
+    }
+
+    @Test
+    fun `the other team can come first`() = runTest {
+        val draft = open().apply { toPicks(); tap(1); touchTeam(isAlly = true) }
+        assertEquals(Pick(true, 1), draft.ready.target)
+        draft.tap(2)
+        assertEquals(listOf(1, 2, null, null, null), draft.ready.allies)
+    }
+
+    @Test
+    fun `the same place again lets go of it`() = runTest {
+        val draft = open().apply { toPicks(); touch(Pick(false, 4)) }
+        assertTrue(draft.ready.canLetGo)
+        draft.touch(Pick(false, 4))
+        assertEquals(Pick(true, 0) to false, draft.ready.target to draft.ready.canLetGo)
+    }
+
+    // ─── Skipping ────────────────────────────────────────────────────────────
+
+    @Test
+    fun `bans can be skipped and looked at again`() = runTest {
+        val draft = open().apply { tap(1, 2, 3); goOn() }
+        assertFalse(draft.ready.showsBans)
+        draft.openBans()
+        assertEquals(true to Ban(3), draft.ready.showsBans to draft.ready.target)
+        draft.tap(4)
+        assertEquals(4 to true, draft.ready.board.bans.size to draft.ready.showsBans)
+        assertEquals("To picks", draft.ready.way.label)
+        draft.goOn()
+        assertEquals(Pick(true, 0), draft.ready.target)
+    }
+
+    @Test
+    fun `a turn can be skipped and filled in later`() = runTest {
+        val draft = open().apply { toPicks(); tap(1); goOn() }
+        assertEquals(Pick(true, 1), draft.ready.target)
+        draft.touch(Pick(false, 1))
+        draft.tap(2)
+        assertEquals(listOf(null, 2, null, null, null), draft.ready.enemies)
         repeat(2) { draft.undo() }
-        assertEquals(start, draft.board)
-        assertFalse(draft.ready.canUndo)
+        assertEquals(Pick(false, 0), draft.ready.target, "the skip itself is taken back")
+    }
+
+    // ─── Changing ────────────────────────────────────────────────────────────
+
+    @Test
+    fun `a filled place is changed with one hero`() = runTest {
+        val draft = open().apply { toPicks(); tap(1, 2); touch(Pick(true, 0)) }
+        assertEquals("Hero 1" to Way.CLEAR, draft.ready.changing?.name to draft.ready.way)
+        assertFalse(1 in draft.ready.taken, "the place can keep its hero")
+        draft.tap(7)
+        assertEquals(7, draft.ready.allies.first())
+        assertEquals(Pick(false, 1), draft.ready.target, "and the draft goes on where it was")
+        draft.undo()
+        assertEquals(1, draft.ready.allies.first())
     }
 
     @Test
-    fun `a removed hero leaves its place open for the next one`() = runTest {
-        val draft = draft()
-        draft.choose(1, 2, 3)
-        draft.removeHero(slotIndex = 1, isAlly = true, isBan = true)
-        draft.choose(9)
-        assertEquals(listOf(1, 9, 3), draft.board.ids()[0])
+    fun `a filled place is emptied with one tap`() = runTest {
+        val draft = open().apply { tap(1, 2, 3); touch(Ban(1)); goOn() }
+        assertEquals(listOf(1, 3), draft.ready.board.bans.map { it.id })
+        draft.toPicks()
+        draft.tap(4)
+        draft.touch(Pick(true, 0))
+        draft.goOn()
+        assertNull(draft.ready.board.allySlots[0])
+        draft.undo()
+        assertEquals(4, draft.ready.allies.first())
     }
 
     @Test
-    fun `starting over leaves nothing to undo`() = runTest {
-        val draft = draft()
-        draft.choose(1, 2)
-        draft.resetDraft()
-        assertTrue(draft.board.isEmpty)
-        assertFalse(draft.ready.canUndo)
-    }
-
-    // ─── What the lists show ─────────────────────────────────────────────────
-
-    @Test
-    fun `suggestions show for the own turn and all heroes for the others`() = runTest {
-        val draft = draft(picks = setOf(1))
-        assertFalse(draft.ready.showsAllHeroes, "own bans come with suggestions")
-        draft.closeBans()
-        assertFalse(draft.ready.showsAllHeroes, "own pick comes with suggestions")
-        draft.choose(3)
-        assertTrue(draft.ready.showsAllHeroes, "nobody needs advice for the enemy's pick")
+    fun `heroes that are gone can not be taken`() = runTest {
+        val draft = open().apply { tap(1, 1); toPicks(); tap(1, 2) }
+        assertEquals(setOf(1, 2), draft.ready.taken)
+        assertEquals(1, draft.ready.board.bans.size)
+        assertEquals(2, draft.ready.allies.first())
+        assertTrue(draft.ready.listed.any { it.id == 1 }, "they stay in the list, so that nothing in it moves")
     }
 
     @Test
-    fun `a list chosen by hand holds until the turn changes`() = runTest {
-        val draft = draft()
-        draft.showAllHeroes(true)
-        draft.choose(1)
-        assertTrue(draft.ready.showsAllHeroes, "still the own bans")
-        draft.closeBans()
-        assertFalse(draft.ready.showsAllHeroes)
+    fun `two taps in a blink are one`() = runTest {
+        val draft = open(pause = 50).apply { tap(1, 2) }
+        assertEquals(listOf(1), draft.ready.board.bans.map { it.id })
+    }
+
+    // ─── Finding a hero ──────────────────────────────────────────────────────
+
+    @Test
+    fun `the enemy's two picks are one go, the own team's are not`() = runTest {
+        val draft = open().apply { toPicks() }
+        val moments = (1..4).map { draft.tap(it); draft.ready.moment }
+        assertEquals(moments[0], moments[1], "a search stays open for the second one")
+        assertNotEquals(moments[2], moments[3], "the second one may be the player's and needs the suggestions")
     }
 
     @Test
-    fun `suggestions name the enemies a hero beats`() = runTest {
-        val draft = draft(isFirst = false)
-        draft.closeBans()
-        draft.choose(1)
-        val best = draft.ready.pickSuggestionGroups.single().suggestions.first()
-        assertEquals("Hero 2", best.hero.name)
-        assertEquals(listOf("Hero 1"), best.beats.map { it.name })
+    fun `the search is over once the hero is found`() = runTest {
+        val draft = open().apply { search("hero 21") }
+        assertEquals("Hero 21", draft.ready.listed.first().name, "names that are one letter away follow after it")
+        draft.tap(21)
+        assertEquals("" to 24, draft.ready.query to draft.ready.listed.size)
     }
 
     @Test
-    fun `a finished draft says who beats whom`() = runTest {
-        val draft = draft(isFirst = false)
-        draft.closeBans()
-        draft.choose(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
-        assertEquals(5, draft.ready.verdicts.size)
-        assertEquals(listOf("Hero 2" to listOf("Hero 1")), draft.ready.verdicts.filter { it.beats.isNotEmpty() }.map { v -> v.hero.name to v.beats.map { it.name } })
+    fun `a lane chosen on the own turn is remembered`() = runTest {
+        val draft = open().apply { sayPlace(1); toPicks(); chooseLane(HeroLane.MID_LANE) }
+        assertEquals(setOf(HeroLane.MID_LANE), draft.ready.plan.lanes)
+        assertTrue(draft.ready.suggestions.all { HeroLane.MID_LANE in it.hero.lanes })
+        draft.tap(5)
+        assertEquals(emptySet(), draft.ready.lanes, "the enemy's heroes come from every lane")
+        assertEquals(setOf(HeroLane.MID_LANE), open().apply { startOver(); sayPlace(1); toPicks() }.ready.lanes)
+    }
+
+    @Test
+    fun `a lane chosen for somebody else holds for one hero`() = runTest {
+        val draft = open().apply { sayPlace(5); toPicks(); chooseLane(HeroLane.ROAM) }
+        assertTrue(draft.ready.listed.isNotEmpty() && draft.ready.listed.all { HeroLane.ROAM in it.lanes })
+        assertEquals(emptySet(), draft.ready.plan.lanes)
+        draft.tap(7)
+        assertEquals(24, draft.ready.listed.size)
+    }
+
+    // ─── Leaving, returning, starting again ──────────────────────────────────
+
+    @Test
+    fun `leaving the app loses nothing`() = runTest {
+        open().apply { changePlan { it.withRank("Epic").withPlace(2) }; tap(1, 2); toPicks(); tap(3); goOn() }
+        val back = open()
+        assertEquals("Your pick", back.ready.title)
+        assertEquals(DraftPlan("Epic", picks = setOf(2)), back.ready.plan)
+        assertEquals(listOf(1, 2), back.ready.board.bans.map { it.id })
+        repeat(5) { back.undo() }
+        assertEquals("Bans" to false, back.ready.title to back.ready.canUndo)
+    }
+
+    @Test
+    fun `a new draft starts with the same settings`() = runTest {
+        val draft = open().apply { changePlan { it.withRank("Epic").withParty(2).withLane(HeroLane.ROAM) }; toPicks(); tap(*(1..10).toList().toIntArray()) }
+        assertEquals(Way.NEW_DRAFT, draft.ready.way)
+        draft.goOn()
+        assertTrue(draft.ready.board.isEmpty)
+        assertEquals(DraftPlan("Epic", partySize = 2, lanes = setOf(HeroLane.ROAM)), draft.ready.plan)
+    }
+
+    @Test
+    fun `changing the rank keeps the board`() = runTest {
+        val draft = open().apply { tap(1, 2, 3); changePlan { it.withRank("Epic") } }
+        assertEquals("Bans: 3 of 6", draft.ready.title)
+    }
+
+    @Test
+    fun `heroes that can not be loaded are asked for again`() = runTest {
+        problem = IllegalStateException("The hero list is damaged.")
+        val draft = open()
+        assertEquals("The hero list is damaged.", assertIs<DraftUiState.Error>(draft.uiState.value).message)
+        problem = null
+        draft.retry()
+        assertEquals("Bans", draft.ready.title)
     }
 }

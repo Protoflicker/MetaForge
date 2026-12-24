@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.metaforge.ui.theme.MFColors
 import com.example.metaforge.ui.theme.MFType
+import com.example.metaforge.ui.theme.capped
 
 /** The one thing a screen is for: a blue bar, its right end cut like a blade. */
 @Composable
@@ -33,8 +34,8 @@ fun MainButton(
             .padding(start = 22.dp, end = 52.dp, top = 6.dp, bottom = 7.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text(text, style = MFType.head(if (note == null) 28.sp else 25.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (note != null) Text(note, style = MFType.text(14.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, style = MFType.head((if (note == null) 28.sp else 25.sp).capped(1.2f)), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (note != null) Text(note, style = MFType.text(14.sp.capped(1.3f)), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

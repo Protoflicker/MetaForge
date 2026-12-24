@@ -21,7 +21,7 @@ class SynergyViewModel(
 
     private fun loadDraftAndAnalyze() {
         viewModelScope.launch {
-            val draftState = draftRepository.getDraftState().first()
+            val draftState = draftRepository.getDraft().first().state
             // Sprint 3: akan diganti dengan Gemini API call
             // Untuk Sprint 2, tampilkan draft state saja
             _uiState.value = SynergyUiState.Analyzing(draftState)

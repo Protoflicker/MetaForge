@@ -5,12 +5,12 @@ package com.example.metaforge.domain.model
  * from the hardest edge (straw) to the softest part (bare grey).
  */
 enum class HeroTier(val label: String, val colorValue: Long, val description: String) {
-    SS("SS", 0xFFF4D67EL, "Picked or banned in almost every draft"),
-    S("S", 0xFFE38B48L, "Strong with nearly any team"),
-    A("A", 0xFFAE5FC4L, "Reliable, wins more than it loses"),
-    B("B", 0xFF5B6FE8L, "Fine when the team suits it"),
-    C("C", 0xFF74A9DCL, "Needs the right match-up"),
-    D("D", 0xFF8C9AA8L, "Struggles at the moment")
+    SS("SS", 0xFFF4D67EL, "The strongest 5% of all heroes"),
+    S("S", 0xFFE38B48L, "Very strong, the next 10%"),
+    A("A", 0xFFAE5FC4L, "Strong, the next 20%"),
+    B("B", 0xFF5B6FE8L, "Average, the next 25%"),
+    C("C", 0xFF74A9DCL, "Below average, the next 25%"),
+    D("D", 0xFF8C9AA8L, "The weakest 15% right now")
 }
 
 data class HeroMatchupEntry(

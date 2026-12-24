@@ -1,4 +1,4 @@
-package com.example.metaforge.presentation.screens.hero_select.components
+package com.example.metaforge.presentation.components
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text

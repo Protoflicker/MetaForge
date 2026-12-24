@@ -13,19 +13,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.metaforge.domain.model.HeroLane
 
-/** The lanes in the order they lie on the map, top to bottom. */
-val LanesOnMap = listOf(HeroLane.EXP_LANE, HeroLane.JUNGLE, HeroLane.MID_LANE, HeroLane.ROAM, HeroLane.GOLD_LANE)
-
-/** Short names for narrow places. */
-val HeroLane.shortName: String
-    get() = when (this) {
-        HeroLane.EXP_LANE -> "EXP"
-        HeroLane.JUNGLE -> "Jungle"
-        HeroLane.MID_LANE -> "Mid"
-        HeroLane.ROAM -> "Roam"
-        HeroLane.GOLD_LANE -> "Gold"
-    }
-
 /** A small map with one lane lit; two camps stand for the jungle, a mover for the roamer. */
 @Composable
 fun LaneGlyph(lane: HeroLane, color: Color, modifier: Modifier = Modifier, size: Dp = 24.dp) {

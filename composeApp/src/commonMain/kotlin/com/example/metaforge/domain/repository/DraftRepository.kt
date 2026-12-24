@@ -4,27 +4,33 @@ import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.DraftState
 import com.example.metaforge.domain.model.Hero
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+
+/** The draft as it is kept on the phone. */
+data class Draft(
+    val plan: DraftPlan = DraftPlan(),
+    val state: DraftState = DraftState(),
+    val canUndo: Boolean = false,
+    /** False until the first draft was started on this phone. */
+    val isStarted: Boolean = false
+)
 
 interface DraftRepository {
-    fun getDraftState(): Flow<DraftState>
+    fun getDraft(): Flow<Draft>
     fun getAllHeroes(): Flow<List<Hero>>
     suspend fun syncHeroes()
-    suspend fun pickHero(slotIndex: Int, isAlly: Boolean, hero: Hero?)
-    suspend fun banHero(slotIndex: Int, isAlly: Boolean, hero: Hero?)
-    suspend fun clearDraft()
-    suspend fun setFirstPick(isFirstPick: Boolean)
-    suspend fun setBanCountPerSide(count: Int)
 
-    /** Moves on to the picks although some bans are open (true), or back to the bans (false). */
-    suspend fun setBansClosed(closed: Boolean) {}
+    /** Starts an empty draft with the rank, party and lanes of the last one. [undo] brings the old board back. */
+    suspend fun startDraft()
 
-    /** The plan of the draft in progress, null when there is none. */
-    fun getPlan(): Flow<DraftPlan?> = flowOf(null)
+    /** Changes the plan and keeps the board. It is not a step, so [undo] leaves it alone. */
+    suspend fun changePlan(change: (DraftPlan) -> DraftPlan)
 
-    /** Starts an empty draft with this plan. */
-    suspend fun startDraft(plan: DraftPlan) {}
+    /**
+     * One step on the board that [undo] takes back.
+     *
+     * @param plan for a step that also settles something about the plan, such as the own place
+     */
+    suspend fun step(plan: (DraftPlan) -> DraftPlan = { it }, change: (DraftState) -> DraftState)
 
-    /** Changes the plan and keeps the board: another lane or pick position in the middle of a draft. */
-    suspend fun updatePlan(plan: DraftPlan) {}
+    suspend fun undo()
 }
