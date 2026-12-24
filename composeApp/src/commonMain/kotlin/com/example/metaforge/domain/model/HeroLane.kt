@@ -12,6 +12,9 @@ enum class HeroLane(val displayName: String, val shortName: String) {
         /** In the order they lie on the map, top to bottom. */
         val OnMap = listOf(EXP_LANE, JUNGLE, MID_LANE, ROAM, GOLD_LANE)
 
+        /** In the order of the tabs in the game's draft. */
+        val InDraft = listOf(EXP_LANE, GOLD_LANE, MID_LANE, ROAM, JUNGLE)
+
         /** Reads a lane out of any of the spellings the data sources use; null when it is none of them. */
         fun fromText(text: String): HeroLane? {
             val t = text.lowercase()

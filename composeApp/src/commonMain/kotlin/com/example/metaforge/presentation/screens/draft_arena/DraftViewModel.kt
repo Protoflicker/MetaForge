@@ -32,37 +32,32 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.Clock
 
 class DraftViewModel(
     private val repository: DraftRepository,
-    private val heroMetaService: HeroMetaService,
-    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    private val heroMetaService: HeroMetaService
 ) : ViewModel(), DraftActions {
 
     /** What belongs to this screen and not to the draft itself. */
     private data class Own(
         /** The place the player pointed at: an open one to fill, or a filled one to change. */
         val chosen: DraftPlace? = null,
-        /** The player looks at the bans while the picks are running. */
-        val opensBans: Boolean = false,
-        /** Lanes chosen for this one hero; null leaves it to the turn. */
-        val lanes: Set<HeroLane>? = null,
+        /** The hero in the glowing card that is not confirmed yet. */
+        val preview: Int? = null,
+        val tab: HeroTab = HeroTab.BEST,
         val query: String = ""
     )
 
     /** The heroes with the figures of one rank. */
-    private class Heroes(val rank: String, val strongest: List<HeroMetaEntry>) {
+    private class Heroes(rank: String, strongest: List<HeroMetaEntry>) {
         val byId = strongest.associateBy { it.id }
-        val byName = strongest.sortedBy { it.name }
-        val oftenBanned = strongest.filter { it.isRated }.sortedByDescending { it.banRate }.take(OFTEN)
-        val oftenPicked = strongest.filter { it.isRated }.sortedByDescending { it.pickRate }.take(OFTEN)
+        /** The game has them in this order when no filter is on. */
+        val byNumber = strongest.sortedBy { it.id }
         val advisor = DraftAdvisor(strongest, rank)
     }
 
     private val own = MutableStateFlow(Own())
     private var watching: Job? = null
-    private var lastChoice = -PAUSE_MS
 
     private val _uiState = MutableStateFlow<DraftUiState>(DraftUiState.Loading)
     val uiState: StateFlow<DraftUiState> = _uiState.asStateFlow()
@@ -105,72 +100,54 @@ class DraftViewModel(
         }
     }
 
-    private fun arrange(draft: Draft, own: Own, heroes: Heroes): DraftUiState.Ready {
-        val (plan, state) = draft
-        val showsBans = state.isBanPhase || own.opensBans
-        val places = state.turn()
-        val target = own.chosen?.takeIf { (it is Ban) == showsBans } ?: when {
-            showsBans -> Ban(state.bans.size).takeIf { state.bans.size < state.banPlaces }
-            // The own place comes before a team-mate's.
-            else -> places.firstOrNull { it.isAlly && it.index in plan.ownSlots } ?: places.firstOrNull()
-        }
-        val changing = target?.takeIf { state.heroAt(it) != null }
-        val turn = when {
-            showsBans -> Turn.BANS
-            target !is Pick -> Turn.OVER
-            !target.isAlly -> Turn.ENEMY
-            target.index in plan.ownSlots -> Turn.OWN
-            plan.isPlaceOpen && changing == null -> Turn.MAYBE_OWN
-            else -> Turn.TEAM
-        }
-        val isForMe = turn == Turn.OWN || turn == Turn.MAYBE_OWN
-        val lanes = own.lanes ?: if (isForMe) openLanes(plan, state, changing) else emptySet()
-        val result = if (turn == Turn.OVER) heroes.advisor.result(state) else null
-        val words = draftWords(plan, state, turn, target, showsBans, result)
-        return DraftUiState.Ready(
-            plan = plan,
-            board = state,
-            turn = turn,
-            title = words.title,
-            hint = words.hint,
-            target = target,
-            showsBans = showsBans,
-            way = when {
-                changing != null -> Way.CLEAR
-                showsBans -> Way.TO_PICKS
-                turn == Turn.OVER -> Way.NEW_DRAFT
-                else -> Way.SKIP
-            },
-            lanes = lanes,
-            suggestions = when {
-                isForMe -> heroes.advisor.picks(state, lanes, changing)
-                turn == Turn.BANS && target != null && changing == null -> heroes.advisor.bans(state)
-                else -> emptyList()
-            },
-            needs = if (isForMe) heroes.advisor.needs(state, plan.lanes) else null,
-            often = when {
-                lanes.isNotEmpty() || turn == Turn.OWN -> emptyList()
-                turn == Turn.BANS -> heroes.oftenBanned
-                else -> heroes.oftenPicked
-            },
-            listed = when {
-                own.query.isNotBlank() -> heroes.byName.searchByName(own.query) { it.name }
-                lanes.isNotEmpty() -> heroes.byName.filter { hero -> hero.lanes.any { it in lanes } }
-                else -> heroes.byName
-            },
-            query = own.query,
-            taken = state.taken(changing),
-            canUndo = draft.canUndo,
-            canLetGo = own.chosen != null || (own.opensBans && !state.isBanPhase),
-            heroes = heroes.byId,
-            result = result
-        )
+    /** Where the next hero goes: the place that was pointed at, else the next one in the order of the game. */
+    private fun target(plan: DraftPlan, board: DraftState, chosen: DraftPlace?): DraftPlace? {
+        if (chosen != null && (chosen !is Ban || chosen.index < board.banCountPerSide)) return chosen
+        if (board.isBanPhase) return board.nextBan()
+        val turn = board.turn()
+        // The own pick needs thinking, a team-mate's only has to be entered.
+        return turn.firstOrNull { it.isAlly && it.index == plan.seat } ?: turn.firstOrNull()
     }
 
-    /** The own lanes nobody of the party picked a hero for yet. */
-    private fun openLanes(plan: DraftPlan, state: DraftState, changing: DraftPlace?): Set<HeroLane> {
-        val picked = plan.ownSlots.map { Pick(isAlly = true, index = it) }.filter { it != changing }.mapNotNull { state.heroAt(it)?.lane }
-        return plan.lanes - picked.toSet()
+    private fun arrange(draft: Draft, own: Own, heroes: Heroes): DraftUiState.Ready {
+        val (plan, board) = draft
+        val target = target(plan, board, own.chosen)
+        val taken = board.taken(target)
+        val lane = plan.lane.takeIf { target is Pick && target.isAlly && target.index == plan.seat }
+        val best = when {
+            target == null -> emptyList()
+            target is Ban -> heroes.advisor.bans(board, target)
+            target is Pick && target.isAlly -> heroes.advisor.picks(board, target, lane)
+            else -> heroes.advisor.expected(board, target as Pick)
+        }
+        return DraftUiState.Ready(
+            plan = plan,
+            board = board,
+            target = target,
+            tab = own.tab,
+            listed = when {
+                own.query.isNotBlank() -> heroes.byNumber.searchByName(own.query) { it.name }
+                own.tab == HeroTab.BEST -> best
+                own.tab.lane != null -> heroes.byNumber.filter { own.tab.lane in it.lanes }
+                else -> heroes.byNumber
+            },
+            starred = if (target?.isAlly == true) best.take(STARS).map { it.id }.toSet() else emptySet(),
+            preview = target?.let { place ->
+                own.preview?.takeIf { it !in taken && it != board.heroAt(place)?.id }?.let(heroes.byId::get)?.let { heroes.advisor.about(it, board, place, lane) }
+            },
+            query = own.query,
+            taken = taken,
+            way = when {
+                target == null -> null
+                board.heroAt(target) != null -> Way.CLEAR
+                target is Ban -> Way.TO_PICKS.takeIf { board.isBanPhase }
+                else -> Way.SKIP
+            },
+            canUndo = draft.canUndo,
+            canLetGo = own.chosen != null || own.preview != null,
+            heroes = heroes.byId,
+            result = if (target == null) heroes.advisor.result(board) else null
+        )
     }
 
     private val ready get() = _uiState.value as? DraftUiState.Ready
@@ -178,88 +155,72 @@ class DraftViewModel(
     // ── On the board ──────────────────────────────────────────────────────────
 
     /** Points at a place: the next hero goes there, whatever is in it now. The same place again lets go of it. */
-    override fun touch(place: DraftPlace) {
-        val state = ready?.board ?: return
-        // Bans have no order, so an empty place among them is as good as the next one.
-        val isNext = place is Ban && state.heroAt(place) == null
-        own.update { it.copy(chosen = if (isNext || place == it.chosen) null else place, lanes = null, query = "") }
-    }
+    override fun touch(place: DraftPlace) = own.update { it.copy(chosen = if (place == it.chosen) null else place) }
 
-    /** This team is the one that picks now. Before the first pick it says which team begins. */
-    override fun touchTeam(isAlly: Boolean) {
-        val state = ready?.board ?: return
-        if (state.picked.isEmpty()) changePlan { it.copy(isFirstPick = isAlly) }
-        own.update { Own(chosen = if (state.picked.isEmpty()) null else state.nextOf(isAlly)) }
-    }
+    /** Lets go of the hero, then of the place that was pointed at. */
+    override fun letGo() = own.update { if (it.preview != null) it.copy(preview = null) else it.copy(chosen = null) }
 
-    /** Lets go of the place that was pointed at, then of the bans. */
-    override fun letGo() = own.update { if (it.chosen != null) it.copy(chosen = null, lanes = null) else Own() }
+    override fun sayFirst(isAlly: Boolean) = changePlan { it.copy(isFirstPick = isAlly) }
 
-    override fun openBans() = own.update { Own(opensBans = true) }
+    /** The player's own card, 0..4, or null for none of them. */
+    override fun saySeat(seat: Int?) = changePlan { it.copy(seat = seat) }
 
-    /** The own place in the team, 1..5. */
-    override fun sayPlace(place: Int) {
-        changePlan { it.withPlace(place) }
-        own.update { it.copy(chosen = null) }
+    override fun sayLane(lane: HeroLane?) = changePlan { it.copy(lane = lane) }
+
+    override fun sayRank(rank: String) = changePlan { it.withRank(rank) }
+
+    private fun changePlan(change: (DraftPlan) -> DraftPlan) {
+        viewModelScope.launch { repository.changePlan(change) }
     }
 
     // ── Finding a hero ────────────────────────────────────────────────────────
 
+    override fun show(tab: HeroTab) = own.update { it.copy(tab = tab, query = "") }
+
     override fun search(query: String) = own.update { it.copy(query = query) }
 
-    /** Shows one lane, or all of them for null or the same lane again. On the own turn it is remembered as the player's lane. */
-    override fun chooseLane(lane: HeroLane?) {
+    /** Shows the hero in the glowing card. */
+    override fun point(hero: HeroMetaEntry) {
         val state = ready ?: return
-        own.update { it.copy(lanes = if (lane == null || state.lanes == setOf(lane)) emptySet() else setOf(lane)) }
-        val isForMe = state.turn == Turn.OWN || state.turn == Turn.MAYBE_OWN
-        if (lane != null && isForMe && !state.plan.isSquad) changePlan { if (lane in it.lanes) it else it.withLane(lane) }
+        if (state.target != null && hero.id !in state.taken) own.update { it.copy(preview = hero.id) }
     }
 
-    /** Puts a hero on the lit place. Taking a [suggestion] on an own team's turn also says that the place is the player's. */
-    override fun choose(hero: HeroMetaEntry, suggestion: Boolean) {
+    /** The first tap shows the hero in the glowing card, the second one confirms it. */
+    override fun tap(hero: HeroMetaEntry) = if (own.value.preview == hero.id) confirm() else point(hero)
+
+    // ── The buttons ───────────────────────────────────────────────────────────
+
+    override fun confirm() {
         val state = ready ?: return
-        val place = state.target ?: return
-        // The list changes with every hero. A second tap that came too quickly would hit a hero nobody meant.
-        if (hero.id in state.taken || now() - lastChoice < PAUSE_MS) return
-        lastChoice = now()
-        val isMine = suggestion && state.turn == Turn.MAYBE_OWN && place is Pick
-        own.update { Own(opensBans = it.opensBans) }
+        val hero = own.value.preview?.let(state.heroes::get) ?: return
+        val chosen = own.value.chosen
+        own.update { Own(tab = it.tab) }
+        // The place is looked up on the board as it is then. The screen may still show the one before.
         viewModelScope.launch {
-            repository.step(plan = { if (isMine) it.withPlace((place as Pick).index + 1) else it }) { it.put(place, hero.toHero()) }
+            repository.step { board -> target(state.plan, board, chosen)?.let { board.put(it, hero.toHero()) } ?: board }
         }
     }
 
-    // ── The two buttons ───────────────────────────────────────────────────────
-
     override fun undo() {
-        own.value = Own()
+        own.update { Own(tab = it.tab) }
         viewModelScope.launch { repository.undo() }
     }
 
     override fun goOn() {
         val state = ready ?: return
-        val target = state.target
-        own.value = Own(opensBans = state.way == Way.CLEAR && own.value.opensBans)
+        val target = state.target ?: return
+        own.update { Own(tab = it.tab) }
         viewModelScope.launch {
             when (state.way) {
-                Way.TO_PICKS -> repository.step { it.copy(bansClosed = it.bansClosed || it.isBanPhase) }
-                Way.CLEAR -> if (target != null) repository.step { it.clear(target) }
-                Way.NEW_DRAFT -> repository.startDraft()
-                Way.SKIP -> if (target is Pick) repository.step { board ->
-                    // Out of turn it was one place, in turn it is what the team still has open.
-                    board.pass(if (target in board.turn()) board.turn() else listOf(target))
-                }
+                Way.TO_PICKS -> repository.step { it.copy(bansClosed = true) }
+                Way.CLEAR -> repository.step { it.clear(target) }
+                Way.SKIP -> repository.step { it.pass(listOf(target as Pick)) }
+                null -> Unit
             }
         }
     }
 
-    // ── The set-up ────────────────────────────────────────────────────────────
-
-    override fun changePlan(change: (DraftPlan) -> DraftPlan) {
-        viewModelScope.launch { repository.changePlan(change) }
-    }
-
-    fun startOver() {
+    override fun startNew() {
         own.value = Own()
         viewModelScope.launch { repository.startDraft() }
     }
@@ -269,8 +230,7 @@ class DraftViewModel(
     }
 
     private companion object {
-        /** Heroes above the alphabet, two rows of them. */
-        const val OFTEN = 10
-        const val PAUSE_MS = 250L
+        /** So many are recommended. */
+        const val STARS = 3
     }
 }

@@ -31,6 +31,24 @@ class CutShape(private val top: Boolean = false, private val inset: Dp = 0.dp, p
     override fun hashCode() = (top.hashCode() * 31 + inset.hashCode()) * 31 + slant.hashCode()
 }
 
+/** A plate at the edge of the screen: straight outside, cut on a slant towards the middle. */
+class SideShape(private val isLeft: Boolean) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val cut = minOf(size.height * SLANT, size.width / 4)
+        return Outline.Generic(Path().apply {
+            if (isLeft) {
+                moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width - cut, size.height); lineTo(0f, size.height)
+            } else {
+                moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height); lineTo(cut, size.height)
+            }
+            close()
+        })
+    }
+
+    override fun equals(other: Any?) = other is SideShape && other.isLeft == isLeft
+    override fun hashCode() = isLeft.hashCode()
+}
+
 /** A bar whose right ([left] = false) or left end is cut like the tip of a blade. */
 class TipShape(private val left: Boolean = false) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {

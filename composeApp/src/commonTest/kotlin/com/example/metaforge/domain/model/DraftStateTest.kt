@@ -20,33 +20,67 @@ class DraftStateTest {
 
     // ─── Bans ────────────────────────────────────────────────────────────────
 
-    @Test
-    fun `bans go on until both teams have theirs`() {
-        listOf(3, 4, 5).forEach { perTeam ->
-            var state = DraftState(banCountPerSide = perTeam)
-            repeat(perTeam * 2) { i ->
-                assertTrue(state.isBanPhase, "ban ${i + 1} of ${perTeam * 2}")
-                state = state.put(Ban(state.bans.size), hero(i + 1))
-            }
-            assertFalse(state.isBanPhase)
-            assertEquals(state, state.put(Ban(state.bans.size), hero(99)), "there is no room for one more")
+    /** Fills whatever ban is asked for next. */
+    private fun banOrder(perTeam: Int): List<Ban> = buildList {
+        var state = DraftState(banCountPerSide = perTeam)
+        while (state.isBanPhase) {
+            val place = state.nextBan()!!
+            add(place)
+            state = state.put(place, hero(size))
         }
+        assertEquals(perTeam * 2, state.bans.size)
+    }
+
+    private fun bans(isAlly: Boolean, vararg index: Int) = index.map { Ban(isAlly, it) }
+
+    @Test
+    fun `bans come in two rounds in every rank`() {
+        assertEquals(bans(true, 0) + bans(false, 0) + bans(true, 1, 2) + bans(false, 1, 2), banOrder(3))
+        assertEquals(bans(true, 0, 1) + bans(false, 0, 1) + bans(true, 2, 3) + bans(false, 2, 3), banOrder(4))
+        assertEquals(bans(true, 0, 1, 2) + bans(false, 0, 1, 2) + bans(true, 3, 4) + bans(false, 3, 4), banOrder(5))
+        assertEquals(listOf(false, true), bans(true, 2, 3).map(DraftState()::isSecondRound))
+    }
+
+    @Test
+    fun `a ban that was left out is asked for at the end`() {
+        var state = DraftState().put(Ban(false, 1), hero(1))
+        assertEquals(Ban(false, 2), state.nextBan())
+        repeat(5) { state = state.put(state.nextBan()!!, hero(10 + it)) }
+        assertEquals(Ban(true, 0), state.nextBan())
+    }
+
+    @Test
+    fun `both teams can ban the same hero`() {
+        val state = DraftState().put(Ban(true, 0), hero(1)).put(Ban(false, 0), hero(1))
+        assertEquals(1 to 1, state.allyBans[0]?.id to state.enemyBans[0]?.id)
+        assertEquals(listOf(1), state.bans.map { it.id })
+        assertEquals(state, state.put(Ban(true, 1), hero(1)), "but none of them twice")
     }
 
     @Test
     fun `a ban can be changed and cleared`() {
-        val state = DraftState().put(Ban(0), hero(1)).put(Ban(1), hero(2)).put(Ban(2), hero(3))
-        assertEquals(listOf(1, 9, 3), state.put(Ban(1), hero(9)).bans.map { it.id })
-        assertEquals(listOf(1, 3), state.clear(Ban(1)).bans.map { it.id })
+        val state = DraftState().put(Ban(true, 0), hero(1)).put(Ban(true, 1), hero(2)).put(Ban(true, 2), hero(3))
+        assertEquals(listOf(1, 9, 3), state.put(Ban(true, 1), hero(9)).bans.map { it.id })
+        assertEquals(listOf(1, 3), state.clear(Ban(true, 1)).bans.map { it.id })
+        assertEquals(Ban(false, 0), state.clear(Ban(true, 1)).nextBan(), "the others stay where they are")
     }
 
     @Test
-    fun `fewer bans per team drop nobody`() {
-        val eight = (1..8).fold(DraftState()) { state, id -> state.put(Ban(state.bans.size), hero(id)) }
-        assertTrue(eight.isBanPhase)
+    fun `bans a lower rank does not have don't count and come back with the higher one`() {
+        val eight = (1..8).fold(DraftState()) { state, id -> state.put(state.nextBan()!!, hero(id)) }
         val epic = eight.copy(banCountPerSide = 3)
         assertFalse(epic.isBanPhase)
-        assertEquals(8, epic.bans.size)
+        assertEquals(6, epic.bans.size)
+        assertFalse(7 in epic.taken())
+        assertEquals(8, epic.copy(banCountPerSide = 5).bans.size)
+        assertEquals(epic, epic.put(Ban(true, 3), hero(50)), "there is no such place")
+    }
+
+    @Test
+    fun `a pick ends the bans`() {
+        val state = DraftState().put(Ban(true, 0), hero(1)).put(own(1), hero(2))
+        assertFalse(state.isBanPhase)
+        assertEquals(listOf(enemy(1), enemy(2)), state.turn())
     }
 
     // ─── The order of the picks ──────────────────────────────────────────────
@@ -70,7 +104,6 @@ class DraftStateTest {
         assertEquals(
             listOf(enemy(1), own(1), own(2), enemy(2), enemy(3), own(3), own(4), enemy(4), enemy(5), own(5)), order(open.copy(isUserFirstPick = false))
         )
-        assertEquals(listOf(1, 4, 10), listOf(own(1), own(2), enemy(5)).map(open::order))
     }
 
     @Test
@@ -84,20 +117,10 @@ class DraftStateTest {
         // The own second pick was entered before anything else.
         val state = open.put(own(2), hero(1))
         assertEquals(listOf(own(3)), state.turn())
-        assertFalse(state.isTurnLate())
 
         var next = state
-        val rest = buildList { while (next.turn().isNotEmpty()) { val place = next.turn().first(); add(place to next.isTurnLate()); next = next.put(place, hero(10 + size)) } }
-        assertEquals(listOf(own(3), enemy(3), enemy(4), own(4), own(5), enemy(5), own(1), enemy(1), enemy(2)), rest.map { it.first })
-        assertEquals(listOf(own(1), enemy(1), enemy(2)), rest.filter { it.second }.map { it.first }, "these were left out before")
-    }
-
-    @Test
-    fun `the other team can pick at any time`() {
-        val state = open.put(own(1), hero(1))
-        assertEquals(enemy(1), state.turn().first())
-        assertEquals(own(2), state.nextOf(isAlly = true))
-        assertEquals(enemy(1), state.nextOf(isAlly = false))
+        val rest = buildList { while (next.turn().isNotEmpty()) { val place = next.turn().first(); add(place); next = next.put(place, hero(10 + size)) } }
+        assertEquals(listOf(own(3), enemy(3), enemy(4), own(4), own(5), enemy(5), own(1), enemy(1), enemy(2)), rest)
     }
 
     // ─── Skipping ────────────────────────────────────────────────────────────
@@ -111,7 +134,6 @@ class DraftStateTest {
 
         while (state.turn().isNotEmpty()) state = state.put(state.turn().first(), hero(state.picked.size + 1))
         assertTrue(state.isComplete, "eight picks are enough when two were passed over")
-        assertEquals(enemy(1), state.nextOf(isAlly = false))
 
         state = state.put(enemy(1), hero(50))
         assertEquals(50, state.heroAt(enemy(1))?.id)
@@ -127,11 +149,11 @@ class DraftStateTest {
 
     @Test
     fun `a hero is on the board only once`() {
-        val state = DraftState().put(Ban(0), hero(1)).copy(bansClosed = true).put(own(1), hero(2))
+        val state = DraftState().put(Ban(true, 0), hero(1)).put(own(1), hero(2))
         assertEquals(state, state.put(enemy(1), hero(1)), "a banned hero can't be picked")
         assertEquals(state, state.put(enemy(1), hero(2)), "a picked hero can't be picked again")
         assertEquals(setOf(1, 2), state.taken())
-        assertEquals(setOf(1), state.taken(changing = own(1)), "its own place can have it back")
+        assertEquals(setOf(1), state.taken(own(1)), "its own place can have it back")
     }
 
     @Test

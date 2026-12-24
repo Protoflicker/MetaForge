@@ -1,9 +1,8 @@
 package com.example.metaforge
 
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -50,9 +49,9 @@ class DraftScreenTest {
         override suspend fun syncHeroes() {}
         override suspend fun startDraft() { draft.value = Draft(draft.value.plan.again(), isStarted = true).following() }
         override suspend fun changePlan(change: (DraftPlan) -> DraftPlan) { draft.value = draft.value.let { it.copy(plan = change(it.plan)) }.following() }
-        override suspend fun step(plan: (DraftPlan) -> DraftPlan, change: (DraftState) -> DraftState) {
+        override suspend fun step(change: (DraftState) -> DraftState) {
             before += draft.value
-            draft.value = draft.value.let { it.copy(plan = plan(it.plan), state = change(it.state), canUndo = true) }
+            draft.value = draft.value.let { it.copy(state = change(it.state), canUndo = true) }
         }
         override suspend fun undo() { before.removeLastOrNull()?.let { draft.value = it } }
         private fun Draft.following() = copy(state = state.copy(isUserFirstPick = plan.isFirstPick, banCountPerSide = plan.banCount))
@@ -71,73 +70,99 @@ class DraftScreenTest {
             jsonLoader = { """{"data":[${heroes.joinToString(",")}]}""" },
             rankDataLoader = { names.indices.associate { i -> i + 1 to HeroRankData(i + 1, names[i], 0.60 - i * 0.01, 0.02, 0.5 - i * 0.04) } }
         )
-        // A second passes between two taps, however fast the test is.
-        var clock = 0L
-        val viewModel = DraftViewModel(MemoryDrafts(), service) { clock += 1000; clock }
+        val viewModel = DraftViewModel(MemoryDrafts(), service)
         rule.setContent {
             MetaForgeTheme(isDark = true) { DraftScreen(onNavigateBack = {}, onNavigateToHeroInfo = {}, viewModel = viewModel) }
         }
-        rule.waitUntil(5_000) { rule.onAllNodesWithText("Good bans for your team").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("First Ban Phase").fetchSemanticsNodes().isNotEmpty() }
     }
 
-    /** The first card or portrait with this name. */
-    private fun tap(name: String) { rule.onAllNodesWithText(name)[0].performClick(); rule.waitForIdle() }
     private fun press(label: String) { rule.onNodeWithContentDescription(label).performClick(); rule.waitForIdle() }
+    private fun button(word: String) { rule.onNodeWithText(word).performClick(); rule.waitForIdle() }
+    private fun isThere(label: String) { rule.onNodeWithContentDescription(label).assertIsDisplayed() }
+
+    /** Types the name, takes the hero and confirms it. It may be recommended or not. */
+    private fun enter(name: String, confirm: String = "Confirm") {
+        press("Find a hero")
+        rule.onNode(hasSetTextAction()).performTextInput(name.lowercase())
+        rule.onAllNodes(hasContentDescription(name) or hasContentDescription("$name, recommended"))[0].performClick()
+        rule.waitForIdle()
+        button(confirm)
+    }
 
     // ─── The first look ──────────────────────────────────────────────────────
 
     @Test
-    fun suggestions_are_there_without_a_question() {
+    fun the_screen_begins_like_the_game() {
         openDraft()
-        rule.onNodeWithText("Tap every hero that gets banned, by either team.").assertIsDisplayed()
-        rule.onNodeWithText("Good bans for your team").assertIsDisplayed()
-        rule.onNodeWithText("Banned in 50% of Mythic matches").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Ban 1: next").assertIsDisplayed()
+        rule.onNodeWithText("Your ban 1 of 5").assertIsDisplayed()
+        listOf("Best", "All", "EXP", "Gold", "Mid", "Roam", "Jungle").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        isThere("Your ban 1: next")
+        isThere("Enemy ban 1: empty")
+        isThere("Your team 1: empty")
+        isThere("Enemy 5: empty")
+        isThere("Fanny, recommended")
+        rule.onNodeWithText("Ban").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Undo").assertIsNotEnabled()
     }
 
-    // ─── One tap per hero ────────────────────────────────────────────────────
+    // ─── Tap and confirm ─────────────────────────────────────────────────────
 
     @Test
-    fun one_tap_bans_a_hero_and_undo_takes_it_back() {
+    fun a_hero_is_shown_first_and_banned_with_the_button() {
         openDraft()
-        tap("Fanny")
-        rule.onNodeWithText("Bans: 1 of 10").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Ban 1: Fanny").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Undo").assertIsEnabled()
+        press("Fanny, recommended")
+        isThere("Your ban 1: Fanny, not confirmed")
+        rule.onNodeWithText("Banned in 50% of Mythic matches").assertIsDisplayed()
+        button("Ban")
+        isThere("Your ban 1: Fanny")
+        isThere("Your ban 2: next")
         press("Undo")
-        rule.onNodeWithContentDescription("Ban 1: next").assertIsDisplayed()
+        isThere("Your ban 1: next")
+    }
+
+    @Test
+    fun a_second_tap_on_the_hero_confirms_it() {
+        openDraft()
+        repeat(2) { press("Fanny, recommended") }
+        isThere("Your ban 1: Fanny")
     }
 
     @Test
     fun picks_can_begin_with_open_bans() {
         openDraft()
-        tap("Fanny")
-        rule.onNodeWithText("To picks").performClick()
-        rule.onNodeWithText("Your team picks").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Your team 1: next").assertIsDisplayed()
-        press("Show the bans, 1 entered")
-        rule.onNodeWithContentDescription("Ban 1: Fanny").assertIsDisplayed()
+        button("To picks")
+        rule.onNodeWithText("Ally Team Pick").assertIsDisplayed()
+        press("Fanny, recommended")
+        button("Confirm")
+        isThere("Your team 1: Fanny")
+        rule.onNodeWithText("Enemy Team Pick").assertIsDisplayed()
+        rule.onNodeWithText("Likely").assertIsDisplayed()
     }
 
     @Test
-    fun a_suggestion_takes_the_own_place() {
+    fun the_answer_to_the_enemy_says_why() {
         openDraft()
-        rule.onNodeWithText("To picks").performClick()
-        tap("Fanny")
-        rule.onNodeWithContentDescription("Your team 1: Fanny, you").assertIsDisplayed()
-        rule.onNodeWithText("Enemy picks 2").assertIsDisplayed()
-    }
-
-    @Test
-    fun the_answer_to_the_enemy_comes_first() {
-        openDraft()
-        rule.onNodeWithText("To picks").performClick()
-        press("Enemy, tap when it picks now")
-        tap("Fanny")
-        press("My place is 1st")
-        rule.onNodeWithText("Your pick").assertIsDisplayed()
+        press("The enemy picks second, change")
+        button("To picks")
+        enter("Fanny")
+        press("Khufra, recommended")
         rule.onNodeWithText("Strong against Fanny").assertIsDisplayed()
+    }
+
+    // ─── The own card ────────────────────────────────────────────────────────
+
+    @Test
+    fun the_own_card_is_said_with_one_tap_and_has_a_lane() {
+        openDraft()
+        press("Player 2 is me")
+        isThere("Your team 2: empty, you")
+        press("Your lane: any, change")
+        rule.onAllNodesWithText("Roam")[1].performClick()
+        isThere("Your lane: Roam, change")
+        press("Your lane: Roam, change")
+        button("This card is not me")
+        isThere("Your team 2: empty")
     }
 
     // ─── In any order ────────────────────────────────────────────────────────
@@ -145,24 +170,21 @@ class DraftScreenTest {
     @Test
     fun a_filled_place_can_be_changed_and_cleared() {
         openDraft()
-        rule.onNodeWithText("To picks").performClick()
-        tap("Fanny")
-        press("Your team 1: Fanny, you")
-        rule.onNodeWithText("Change Fanny").assertIsDisplayed()
-        tap("Khufra")
-        press("Your team 1: Khufra, you")
-        rule.onNodeWithText("Clear").performClick()
-        rule.onNodeWithContentDescription("Your team 1: next, you").assertIsDisplayed()
+        button("To picks")
+        enter("Fanny")
+        press("Your team 1: Fanny")
+        enter("Khufra")
+        press("Your team 1: Khufra")
+        button("Clear")
+        isThere("Your team 1: next")
     }
 
     @Test
     fun a_later_place_can_be_filled_first() {
         openDraft()
-        rule.onNodeWithText("To picks").performClick()
         press("Enemy 4: empty")
-        rule.onNodeWithText("Tap the hero for the lit place.").assertIsDisplayed()
-        tap("Bruno")
-        rule.onNodeWithContentDescription("Enemy 4: Bruno").assertIsDisplayed()
+        enter("Bruno")
+        isThere("Enemy 4: Bruno")
     }
 
     // ─── Finding a hero ──────────────────────────────────────────────────────
@@ -172,34 +194,21 @@ class DraftScreenTest {
         openDraft()
         press("Find a hero")
         rule.onNode(hasSetTextAction()).performTextInput("kagru")
-        rule.onAllNodesWithText("Kagura").assertCountEquals(1)
-        tap("Kagura")
-        // The field stays open for the next ban until it is closed.
-        press("Stop searching")
-        rule.onNodeWithContentDescription("Ban 1: Kagura").assertIsDisplayed()
+        press("Kagura")
+        isThere("Your ban 1: Kagura, not confirmed")
     }
 
-    // ─── The set-up ──────────────────────────────────────────────────────────
+    // ─── The rank ────────────────────────────────────────────────────────────
 
     @Test
     fun the_rank_changes_without_losing_the_bans() {
         openDraft()
-        tap("Fanny")
+        enter("Fanny", "Ban")
         press("Rank: Mythic, change")
-        rule.onNodeWithText("Epic").performClick()
-        rule.onNodeWithText("Bans: 1 of 6").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Ban 1: Fanny").assertIsDisplayed()
-    }
-
-    @Test
-    fun a_squad_is_not_asked_for_place_and_lane() {
-        openDraft()
-        press("Setup")
-        rule.onNodeWithText("Your place in the team").assertExists()
-        rule.onNodeWithText("Squad").performClick()
-        rule.onNodeWithText("Your place in the team").assertDoesNotExist()
-        rule.onNodeWithText("Your lane").assertDoesNotExist()
-        rule.onNodeWithText("all five picks are yours").assertExists()
+        button("Epic")
+        isThere("Your ban 1: Fanny")
+        rule.onNodeWithText("Enemy ban 1 of 3").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Your ban 4: empty").assertDoesNotExist()
     }
 
     // ─── The end ─────────────────────────────────────────────────────────────
@@ -207,16 +216,10 @@ class DraftScreenTest {
     @Test
     fun a_finished_draft_says_who_is_better_and_leads_to_the_next() {
         openDraft()
-        rule.onNodeWithText("To picks").performClick()
-        press("Enemy, tap when it picks now")
-        names.take(10).forEach { name ->
-            rule.onNode(hasSetTextAction()).performClick()
-            rule.onNode(hasSetTextAction()).performTextInput(name.lowercase())
-            tap(name)
-        }
-        rule.onNodeWithText("New draft").assertIsDisplayed()
-        rule.onNodeWithText("Something wrong? Tap a place to change it.").assertIsDisplayed()
-        rule.onNodeWithText("New draft").performClick()
-        rule.onNodeWithContentDescription("Ban 1: next").assertIsDisplayed()
+        button("To picks")
+        names.take(10).forEach { enter(it) }
+        rule.onNodeWithText("Your heroes").assertExists()
+        button("New draft")
+        isThere("Your ban 1: next")
     }
 }

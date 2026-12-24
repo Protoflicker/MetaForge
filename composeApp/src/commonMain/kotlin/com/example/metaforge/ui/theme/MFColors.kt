@@ -45,6 +45,15 @@ object MFColors {
     val TeamTurn  = Color(0xFF1D4F7F)
     val EnemyTurn = Color(0xFFB4303D)
 
+    // ── The step that is due ──────────────────────────────────────────────────
+    /** The button that confirms, the hero it is about, and the player's own name. */
+    val Gold       = Color(0xFFF2C24B)
+    val GoldOnSide = Color(0xFFFFDC7A)
+    /** Gold letters on the ground of the screen. */
+    val GoldText get() = pick(0xFFF2C24B, 0xFF7A5600)
+    /** Lies below letters on a picture, and in empty places on a coloured bar. */
+    val Shade = Color(0xD9071A2C)
+
     // ── Tiers ─────────────────────────────────────────────────────────────────
     val TierSS get() = pick(0xFFF4D67E, 0xFFE9BC4A)
     val TierS  get() = pick(0xFFE38B48, 0xFFD9772F)

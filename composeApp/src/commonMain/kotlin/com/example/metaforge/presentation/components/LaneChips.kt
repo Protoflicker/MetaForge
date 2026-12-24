@@ -24,7 +24,7 @@ fun LaneChips(chosen: Set<HeroLane>, onLane: (HeroLane?) -> Unit, modifier: Modi
         ChoicePlate(chosen.isEmpty(), { onLane(null) }, Modifier.weight(0.8f).heightIn(min = 50.dp).semantics { contentDescription = "All lanes" }) { ink ->
             Text("All", style = MFType.strong(15.sp.capped()), color = ink, maxLines = 1)
         }
-        HeroLane.OnMap.forEach { lane ->
+        HeroLane.InDraft.forEach { lane ->
             ChoicePlate(lane in chosen, { onLane(lane) }, Modifier.weight(1f).heightIn(min = 50.dp)) { ink ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     LaneGlyph(lane, ink, size = 19.dp)

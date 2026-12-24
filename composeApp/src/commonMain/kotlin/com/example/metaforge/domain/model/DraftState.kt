@@ -5,36 +5,63 @@ import com.example.metaforge.domain.model.DraftPlace.Pick
 
 /** The board: who is banned and who picked whom. */
 data class DraftState(
-    val allySlots: List<Hero?> = List(5) { null },
-    val enemySlots: List<Hero?> = List(5) { null },
-    /** What both teams banned, in the order it was entered. They ban at the same time, and whose ban it was changes nothing afterwards. */
-    val bans: List<Hero> = emptyList(),
+    val allySlots: List<Hero?> = Five,
+    val enemySlots: List<Hero?> = Five,
+    /** Both teams ban at the same time without seeing the other's bans, so the same hero can be in both rows. */
+    val allyBans: List<Hero?> = Five,
+    val enemyBans: List<Hero?> = Five,
     val isUserFirstPick: Boolean = true,
     val banCountPerSide: Int = 5,
-    /** Players let bans run out, and both teams may ban the same hero, so the picks can begin although some bans are open. */
+    /** Players let bans run out, so the picks can begin although some bans are open. */
     val bansClosed: Boolean = false,
     /** Empty places the player does not want to be asked for. */
     val passed: Set<Pick> = emptySet()
 ) {
-    val banPlaces: Int get() = banCountPerSide * 2
-    val isBanPhase: Boolean get() = !bansClosed && bans.size < banPlaces
+    val isBanPhase: Boolean get() = !bansClosed && nextBan() != null
 
     val allyCount: Int get() = allySlots.count { it != null }
     val enemyCount: Int get() = enemySlots.count { it != null }
     val picked: List<Hero> get() = (allySlots + enemySlots).filterNotNull()
+    /** Heroes that are banned, each of them once. */
+    val bans: List<Hero> get() = (allyBans.take(banCountPerSide) + enemyBans.take(banCountPerSide)).filterNotNull().distinctBy { it.id }
     val isEmpty: Boolean get() = picked.isEmpty() && bans.isEmpty()
 
     /** Nothing is left to ask for. A place that was passed over may still be empty. */
     val isComplete: Boolean get() = !isBanPhase && picked.isNotEmpty() && turn().isEmpty()
 
     fun heroAt(place: DraftPlace): Hero? = when (place) {
-        is Ban -> bans.getOrNull(place.index)
+        is Ban -> (if (place.isAlly) allyBans else enemyBans).take(banCountPerSide).getOrNull(place.index)
         is Pick -> (if (place.isAlly) allySlots else enemySlots).getOrNull(place.index)
     }
 
-    /** Banned or picked heroes can't be had any more, except by the place [changing], which gives its own back. */
-    fun taken(changing: DraftPlace? = null): Set<Int> =
-        (picked + bans).map { it.id }.toSet() - setOfNotNull(changing?.let(::heroAt)?.id)
+    /**
+     * The heroes [place] can't have: what is picked and banned, except its own hero, which it gives back.
+     * A team may ban what the other one has banned already.
+     */
+    fun taken(place: DraftPlace? = null): Set<Int> {
+        val banned = if (place is Ban) (if (place.isAlly) allyBans else enemyBans).take(banCountPerSide).filterNotNull() else bans
+        return (picked + banned).map { it.id }.toSet() - setOfNotNull(place?.let(::heroAt)?.id)
+    }
+
+    // ── Bans ──────────────────────────────────────────────────────────────────
+
+    /** Bans per team in the first of the two rounds. */
+    private val firstRound: Int get() = when (banCountPerSide) { 3 -> 1; 4 -> 2; else -> 3 }
+
+    /** The own team's bans of a round, then what the enemy turns out to have banned in it. */
+    fun banOrder(): List<Ban> = listOf(0 until firstRound, firstRound until banCountPerSide)
+        .flatMap { round -> listOf(true, false).flatMap { isAlly -> round.map { Ban(isAlly, it) } } }
+
+    fun isSecondRound(ban: Ban): Boolean = ban.index >= firstRound
+
+    /** The next open ban after the last one that was entered; the gaps before it come at the end. */
+    fun nextBan(): Ban? {
+        val order = banOrder()
+        val reached = order.indexOfLast { heroAt(it) != null } + 1
+        return (order.drop(reached) + order.take(reached)).firstOrNull { heroAt(it) == null }
+    }
+
+    // ── Picks ─────────────────────────────────────────────────────────────────
 
     /** The teams take turns: one pick, then two each, one at the end. */
     fun waves(): List<List<Pick>> {
@@ -44,9 +71,6 @@ data class DraftState(
             List(size) { Pick(isAlly, left.getValue(isAlly).also { left[isAlly] = it + 1 }) }
         }
     }
-
-    /** Position of a place among all ten picks, 1..10. */
-    fun order(place: Pick): Int = waves().flatten().indexOf(place) + 1
 
     /** How far the game is: the last turn somebody entered a pick for. */
     private fun reached(waves: List<List<Pick>>): Int = waves.indexOfLast { wave -> wave.any { heroAt(it) != null } }.coerceAtLeast(0)
@@ -59,47 +83,31 @@ data class DraftState(
         if (isBanPhase) return emptyList()
         val waves = waves()
         val reached = reached(waves)
-        return (waves.drop(reached) + waves.take(reached)).map { wave -> wave.filter { isAsked(it) } }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        return (waves.drop(reached) + waves.take(reached)).map { wave -> wave.filter { heroAt(it) == null && it !in passed } }.firstOrNull { it.isNotEmpty() }.orEmpty()
     }
 
-    /** The places of [turn] were left out earlier. */
-    fun isTurnLate(): Boolean {
-        val waves = waves()
-        val first = turn().firstOrNull() ?: return false
-        return waves.indexOfFirst { first in it } < reached(waves)
-    }
+    // ── Changing ──────────────────────────────────────────────────────────────
 
-    /** The next open place of a team, for when the other team is not the one that picks. */
-    fun nextOf(isAlly: Boolean): Pick? {
-        val waves = waves()
-        val reached = reached(waves)
-        val open = (waves.drop(reached) + waves.take(reached)).flatten().filter { it.isAlly == isAlly && heroAt(it) == null }
-        return open.firstOrNull { isAsked(it) } ?: open.firstOrNull()
-    }
-
-    private fun isAsked(place: Pick) = heroAt(place) == null && place !in passed
-
-    /** Puts a hero on a place, or changes the one that is there. Heroes that are taken stay where they are. */
-    fun put(place: DraftPlace, hero: Hero): DraftState = when {
-        hero.id in taken(place) -> this
-        place is Ban && place.index < bans.size -> copy(bans = bans.replace(place.index, hero))
-        place is Ban -> if (bans.size < banPlaces) copy(bans = bans + hero) else this
-        place is Pick && place.isAlly -> copy(allySlots = allySlots.replace(place.index, hero), passed = passed - place)
-        place is Pick -> copy(enemySlots = enemySlots.replace(place.index, hero), passed = passed - place)
-        else -> this
-    }
+    /** Puts a hero on a place, or changes the one that is there. Heroes that are taken stay where they are. A pick ends the bans. */
+    fun put(place: DraftPlace, hero: Hero): DraftState =
+        if (hero.id in taken(place) || (place is Ban && place.index >= banCountPerSide)) this
+        else set(place, hero).let { if (place is Pick) it.copy(passed = passed - place, bansClosed = bansClosed || isBanPhase) else it }
 
     /** Takes a hero off the board. */
-    fun clear(place: DraftPlace): DraftState = when {
-        heroAt(place) == null -> this
-        place is Ban -> copy(bans = bans.filterIndexed { i, _ -> i != place.index })
-        place is Pick && place.isAlly -> copy(allySlots = allySlots.replace(place.index, null))
-        place is Pick -> copy(enemySlots = enemySlots.replace(place.index, null))
-        else -> this
+    fun clear(place: DraftPlace): DraftState = if (heroAt(place) == null) this else set(place, null)
+
+    private fun set(place: DraftPlace, hero: Hero?): DraftState {
+        fun List<Hero?>.with() = mapIndexed { i, old -> if (i == place.index) hero else old }
+        return when (place) {
+            is Ban -> if (place.isAlly) copy(allyBans = allyBans.with()) else copy(enemyBans = enemyBans.with())
+            is Pick -> if (place.isAlly) copy(allySlots = allySlots.with()) else copy(enemySlots = enemySlots.with())
+        }
     }
 
-    /** Goes on without the heroes of this turn. */
+    /** Goes on without the heroes of these places. */
     fun pass(places: List<Pick>): DraftState = copy(passed = passed + places)
 
-    private fun <T> List<T>.replace(index: Int, value: T): List<T> = mapIndexed { i, old -> if (i == index) value else old }
+    private companion object {
+        val Five: List<Hero?> = List(5) { null }
+    }
 }

@@ -34,10 +34,27 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
 
     // ── What to ban ───────────────────────────────────────────────────────────
 
-    /** The strongest heroes that are still free. Bans are for the whole team, so no lane plays a part. */
-    fun bans(state: DraftState): List<Suggestion> {
-        val taken = state.taken()
-        return heroes.filter { it.isRated && it.id !in taken }.take(SUGGESTIONS).map { Suggestion(it, banReason(it)) }
+    /** Free heroes for a ban, the best first. Bans are for the whole team, so no lane plays a part. */
+    fun bans(state: DraftState, place: DraftPlace.Ban): List<HeroMetaEntry> {
+        val taken = state.taken(place)
+        val free = heroes.filter { it.isRated && it.id !in taken }
+        // Whom the enemy bans is a guess, and the ban rate is the best one there is.
+        return if (place.isAlly) free else free.sortedByDescending { it.banRate }
+    }
+
+    /** Whom the enemy probably takes. */
+    fun expected(state: DraftState, place: DraftPlace.Pick): List<HeroMetaEntry> {
+        val taken = state.taken(place)
+        return heroes.filter { it.isRated && it.id !in taken }.sortedByDescending { it.pickRate }
+    }
+
+    /** The one thing to say about a hero before it goes to [place]. */
+    fun about(hero: HeroMetaEntry, state: DraftState, place: DraftPlace, lane: HeroLane?): Suggestion {
+        if (place is DraftPlace.Ban) return Suggestion(hero, if (hero.isRated) banReason(hero) else "No figures for this hero yet")
+        // The enemy's heroes are looked at the same way, from the other side.
+        val board = state.clear(place)
+        val view = if (place.isAlly) View(board.allySlots.filterNotNull(), board.enemySlots.filterNotNull()) else View(board.enemySlots.filterNotNull(), board.allySlots.filterNotNull())
+        return judge(hero, view, setOfNotNull(lane.takeIf { place.isAlly }), place.isAlly).second
     }
 
     private fun banReason(hero: HeroMetaEntry): String {
@@ -49,43 +66,47 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
 
     // ── What to pick ──────────────────────────────────────────────────────────
 
+    /** The teams as one of them sees it. */
+    private class View(val own: List<Hero>, val others: List<Hero>)
+
     /**
-     * The best heroes for the player.
+     * Free heroes for a place of the own team, the best first.
      *
-     * @param lanes the lanes to choose from; when empty, the ones the team has nobody for
+     * @param lane the lane to choose for; when null, every lane the team has nobody for
      */
-    fun picks(state: DraftState, lanes: Set<HeroLane>, changing: DraftPlace? = null): List<Suggestion> {
-        val board = if (changing != null) state.clear(changing) else state
+    fun picks(state: DraftState, place: DraftPlace.Pick, lane: HeroLane?): List<HeroMetaEntry> {
+        val lanes = setOfNotNull(lane)
+        val board = state.clear(place)
         val taken = board.taken()
         val allies = board.allySlots.filterNotNull()
         val enemies = board.enemySlots.filterNotNull()
-        val missing = missingClasses(allies)
         val wanted = lanes.ifEmpty { openLanes(allies).toSet() }
+        val view = View(allies, enemies)
 
         val free = heroes.filter { it.id !in taken }
-        val best = free.filter { hero -> hero.lanes.any { it in wanted } }.ifEmpty { free }.map { hero ->
-            val beats = enemies.filter { hero.beats(it) }
-            val losesTo = enemies.filter { it.beats(hero) }
-            val worksWith = allies.filter { ally -> hero.synergies.any { it.id == ally.id } }
-            val fills = missing.firstOrNull { it in hero.heroClass }
-            val score = tierScore(hero.tier) + beats.size * 20 - losesTo.size * 15 + worksWith.size * 10 +
-                (if (fills != null) 15 else 0) + (if (hero.lanes.firstOrNull() in lanes) 6 else 0)
-            val reason = when {
-                beats.isNotEmpty() -> "Strong against ${beats.names()}"
-                fills != null -> "Your team has no ${fills.lowercase()} yet"
-                worksWith.isNotEmpty() -> "Works well with ${worksWith.names()}"
-                else -> null
-            }
-            Triple(score, hero, reason to if (losesTo.isEmpty()) null else "Weak against ${losesTo.names()}")
-        }.sortedByDescending { it.first }.take(SUGGESTIONS)
-        // Three times the same sentence would say nothing.
-        var saysBanned = false
-        return best.map { (_, hero, words) ->
-            val (reason, warning) = words
-            val isOftenBanned = !saysBanned && (hero.banRate ?: 0f) >= 0.2f
-            if (reason == null && isOftenBanned) saysBanned = true
-            Suggestion(hero, reason ?: if (isOftenBanned) "Often banned, and still free" else strength(hero, lanes), warning)
+        val (fitting, others) = free.partition { hero -> hero.lanes.any { it in wanted } }
+        fun List<HeroMetaEntry>.ranked() = map { it to judge(it, view, lanes, isAlly = true).first }.sortedByDescending { it.second }.map { it.first }
+        // Heroes for other lanes come after all that fit.
+        return fitting.ranked() + others.ranked()
+    }
+
+    /** How much speaks for a hero, and the words for it. */
+    private fun judge(hero: HeroMetaEntry, view: View, lanes: Set<HeroLane>, isAlly: Boolean): Pair<Int, Suggestion> {
+        val beats = view.others.filter { hero.beats(it) }
+        val losesTo = view.others.filter { it.beats(hero) }
+        val worksWith = view.own.filter { ally -> hero.synergies.any { it.id == ally.id } }
+        val fills = missingClasses(view.own).firstOrNull { it in hero.heroClass }
+        val score = tierScore(hero.tier) + beats.size * 20 - losesTo.size * 15 + worksWith.size * 10 +
+            (if (fills != null) 15 else 0) + (if (hero.lanes.firstOrNull() in lanes) 6 else 0)
+        val your = if (isAlly) "" else "your "
+        val reason = when {
+            beats.isNotEmpty() -> "Strong against $your${beats.names()}"
+            fills != null && isAlly -> "Your team has no ${fills.lowercase()} yet"
+            worksWith.isNotEmpty() -> "Works well with ${worksWith.names()}"
+            !hero.isRated -> "No figures for this hero yet"
+            else -> strength(hero, lanes)
         }
+        return score to Suggestion(hero, reason, if (losesTo.isEmpty()) null else "Weak against $your${losesTo.names()}")
     }
 
     private fun strength(hero: HeroMetaEntry, lanes: Set<HeroLane>): String {
@@ -98,18 +119,11 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
         HeroTier.B -> 40; HeroTier.C -> 20; HeroTier.D -> 10
     }
 
-    /** What the own team still lacks, null as long as that is no news. [own] lanes are the player's own business. */
-    fun needs(state: DraftState, own: Set<HeroLane>): String? {
-        val allies = state.allySlots.filterNotNull()
-        if (allies.size < 2) return null
-        return lacks("Your team", allies, openLanes(allies) - own, " yet")
-    }
-
-    private fun lacks(team: String, heroes: List<Hero>, lanes: List<HeroLane>, end: String = ""): String? {
+    private fun lacks(team: String, heroes: List<Hero>, lanes: List<HeroLane>): String? {
         val classes = missingClasses(heroes).joinToString(" and ") { "no ${it.lowercase()}" }
         val open = if (lanes.isEmpty()) "" else "nobody for ${lanes.map { it.shortName }.listed("or")}"
         val parts = listOf(classes, open).filter { it.isNotEmpty() }
-        return if (parts.isEmpty()) null else "$team has ${parts.joinToString(", and ")}$end."
+        return if (parts.isEmpty()) null else "$team has ${parts.joinToString(", and ")}."
     }
 
     /** Damage that armour doesn't stop comes from mages, and somebody has to stand in front. */
@@ -202,7 +216,6 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
     private fun Hero.beats(other: HeroMetaEntry) = other.weakAgainst.any { it.id == id } || byId[id]?.strongAgainst.orEmpty().any { it.id == other.id }
 
     private companion object {
-        const val SUGGESTIONS = 3
         /** Nobody measured some of the match-ups; they count like an ordinary one. */
         const val TYPICAL_GAIN = 2.5
         /** Closer than this and neither draft looks better. */

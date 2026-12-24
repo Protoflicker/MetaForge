@@ -22,13 +22,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.metaforge.core.util.BackHandler
@@ -43,6 +47,8 @@ import com.example.metaforge.ui.theme.capped
 class HeroSearch(private val onQuery: (String) -> Unit) {
     var isOpen by mutableStateOf(false)
         internal set
+    fun open() { isOpen = true }
+
     var text by mutableStateOf("")
         private set
 
@@ -51,8 +57,14 @@ class HeroSearch(private val onQuery: (String) -> Unit) {
         onQuery(text)
     }
 
-    /** Empties the field and keeps it open for the next name. */
-    fun next() = type("")
+    /** A letter from the keys of a computer. */
+    fun add(letter: Char) {
+        isOpen = true
+        type(text + letter)
+    }
+
+    /** Takes the last letter back. With the last one the search is over. */
+    fun erase() = if (text.length > 1) type(text.dropLast(1)) else close()
 
     fun close() {
         isOpen = false
@@ -67,23 +79,29 @@ fun rememberHeroSearch(onQuery: (String) -> Unit): HeroSearch = remember { HeroS
  * The field of a [HeroSearch], at the bottom of the screen where the thumb and the keyboard are. The search ends with
  * a hero, the cross or the back gesture. It doesn't end with the focus: a list that moved while it is being tapped would lose the tap.
  *
+ * @param takesFocus for a field that is only there while the search is open
  * @param onEnter the key of the keyboard that finishes the search
  */
 @Composable
-fun SearchField(search: HeroSearch, modifier: Modifier = Modifier, onEnter: () -> Unit = {}) {
+fun SearchField(search: HeroSearch, modifier: Modifier = Modifier, takesFocus: Boolean = false, onEnter: () -> Unit = {}) {
     val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    if (takesFocus) LaunchedEffect(Unit) { field.requestFocus() }
     LaunchedEffect(search.isOpen) { if (!search.isOpen) focus.clearFocus() }
     BackHandler(search.isOpen) { search.close() }
     val words = MFType.text(16.sp.capped(1.3f)).copy(color = MFColors.Text)
+    var typed by remember { mutableStateOf(TextFieldValue()) }
+    // Letters can also come from the keys of a computer without the field. The cursor stays behind the last one.
+    val shown = if (typed.text == search.text) typed else TextFieldValue(search.text, TextRange(search.text.length))
     BasicTextField(
-        value = search.text,
-        onValueChange = search::type,
+        value = shown,
+        onValueChange = { typed = it; if (it.text != search.text) search.type(it.text) },
         singleLine = true,
         textStyle = words,
         cursorBrush = SolidColor(MFColors.Blue),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { onEnter() }),
-        modifier = modifier.height(52.dp).onFocusChanged { if (it.isFocused) search.isOpen = true }.semantics { contentDescription = "Find a hero" },
+        modifier = modifier.height(52.dp).focusRequester(field).onFocusChanged { if (it.isFocused) search.isOpen = true }.semantics { contentDescription = "Find a hero" },
         decorationBox = { field ->
             Row(
                 Modifier.fillMaxSize().background(MFColors.Ink).border(2.dp, if (search.isOpen) MFColors.Text else MFColors.Edge).padding(start = 12.dp),

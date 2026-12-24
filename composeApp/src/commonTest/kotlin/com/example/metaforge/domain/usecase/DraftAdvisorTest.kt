@@ -51,11 +51,18 @@ class DraftAdvisorTest {
 
     private fun board(own: List<String> = emptyList(), enemy: List<String> = emptyList(), bans: List<String> = emptyList()): DraftState {
         var state = DraftState(bansClosed = true)
-        bans.forEachIndexed { i, name -> state = state.put(Ban(i), hero(name)) }
+        bans.forEachIndexed { i, name -> state = state.put(Ban(true, i), hero(name)) }
         own.forEachIndexed { i, name -> state = state.put(Pick(true, i), hero(name)) }
         enemy.forEachIndexed { i, name -> state = state.put(Pick(false, i), hero(name)) }
         return state
     }
+
+    /** The first [count] heroes for the own team's next place, with what the app says about each. */
+    private fun best(board: DraftState, lane: HeroLane? = null, count: Int = 3, place: Pick = Pick(true, board.allyCount)): List<Suggestion> =
+        advisor.picks(board, place, lane).take(count).map { advisor.about(it, board, place, lane) }
+
+    private fun about(name: String, board: DraftState, lane: HeroLane? = null) =
+        advisor.about(heroes.first { it.name == name }, board, Pick(true, board.allyCount), lane)
 
     private fun List<Suggestion>.words() = map { it.hero.name to it.reason }
 
@@ -63,79 +70,75 @@ class DraftAdvisorTest {
 
     @Test
     fun `the strongest free heroes are named for a ban`() {
+        val own = Ban(true, 0)
         assertEquals(
             listOf("Fanny" to "Banned in 64% of Mythic matches", "Khufra" to "Wins 50% of its Mythic matches", "Bruno" to "Banned in 30% of Mythic matches"),
-            advisor.bans(DraftState()).words()
+            advisor.bans(DraftState(), own).take(3).map { advisor.about(it, DraftState(), own, null) }.words()
         )
-        assertEquals(listOf("Bruno", "Kagura", "Karrie"), advisor.bans(board(bans = listOf("Fanny", "Khufra"))).map { it.hero.name })
+        val board = board(bans = listOf("Fanny", "Khufra"))
+        assertEquals(listOf("Bruno", "Kagura", "Karrie"), advisor.bans(board, Ban(true, 2)).take(3).map { it.name })
+        assertTrue(advisor.bans(board, own).none { !it.isRated })
+    }
+
+    @Test
+    fun `the enemy probably bans what everybody bans and picks what everybody picks`() {
+        val board = board(bans = listOf("Fanny"))
+        assertEquals(listOf("Fanny", "Bruno", "Karrie"), advisor.bans(board, Ban(false, 0)).take(3).map { it.name }, "it does not see the own bans")
+        assertTrue(advisor.expected(board, Pick(false, 0)).none { it.name == "Fanny" || !it.isRated })
     }
 
     // ─── Picks ───────────────────────────────────────────────────────────────
 
     @Test
     fun `an answer to the enemy comes first`() {
-        val best = advisor.picks(board(enemy = listOf("Fanny")), emptySet()).first()
+        val best = best(board(enemy = listOf("Fanny"))).first()
         assertEquals("Khufra" to "Strong against Fanny", best.hero.name to best.reason)
         assertNull(best.warning)
     }
 
     @Test
     fun `a weakness is said too`() {
-        val gold = advisor.picks(board(enemy = listOf("Fanny", "Kagura")), setOf(GOLD_LANE)).associateBy { it.hero.name }
-        assertEquals("Weak against Kagura", gold.getValue("Bruno").warning)
-        assertEquals(setOf("Bruno", "Karrie", "Layla"), gold.keys, "Miya loses to Fanny")
+        val board = board(enemy = listOf("Fanny", "Kagura"))
+        assertEquals("Weak against Kagura", about("Bruno", board).warning)
+        assertEquals(setOf("Bruno", "Karrie", "Layla"), best(board, GOLD_LANE).map { it.hero.name }.toSet(), "Miya loses to Fanny")
+    }
+
+    @Test
+    fun `an enemy hero is looked at from the other side`() {
+        val board = board(own = listOf("Miya", "Khufra"))
+        val fanny = advisor.about(heroes.first(), board, Pick(false, 0), null)
+        assertEquals("Strong against your Miya" to "Weak against your Khufra", fanny.reason to fanny.warning)
     }
 
     @Test
     fun `what the team lacks is a reason`() {
-        val roam = advisor.picks(board(own = listOf("Fanny", "Kagura")), setOf(ROAM))
-        assertEquals("Khufra" to "Your team has no tank yet", roam.words().first())
-        assertEquals("Strong against Bruno", advisor.picks(board(listOf("Fanny", "Khufra"), listOf("Bruno")), setOf(MID_LANE)).first().reason)
+        assertEquals("Khufra" to "Your team has no tank yet", best(board(own = listOf("Fanny", "Kagura")), ROAM).words().first())
+        assertEquals("Strong against Bruno", best(board(listOf("Fanny", "Khufra"), listOf("Bruno")), MID_LANE).first().reason)
     }
 
     @Test
     fun `partners are named`() {
-        assertEquals("Works well with Khufra", advisor.picks(board(own = listOf("Khufra")), setOf(GOLD_LANE)).words().toMap()["Karrie"])
+        assertEquals("Works well with Khufra", about("Karrie", board(own = listOf("Khufra")), GOLD_LANE).reason)
     }
 
     @Test
-    fun `three suggestions don't say the same thing`() {
-        assertEquals(
-            listOf(
-                "Bruno" to "Often banned, and still free", "Karrie" to "Wins 51% of its Mythic matches",
-                "Miya" to "One of the strongest for Gold"
-            ),
-            advisor.picks(board(), setOf(GOLD_LANE)).words()
-        )
+    fun `heroes of the lane come before all others`() {
+        val names = advisor.picks(board(), Pick(true, 0), GOLD_LANE).map { it.name }
+        assertEquals(setOf("Bruno", "Karrie", "Miya", "Layla", "Dori"), names.take(5).toSet())
+        assertEquals(heroes.size, names.size, "nobody is hidden")
     }
 
     @Test
     fun `without a lane the open ones of the team count`() {
-        val names = advisor.picks(board(own = listOf("Fanny", "Khufra", "Bruno")), emptySet()).map { it.hero.name }
+        val names = best(board(own = listOf("Fanny", "Khufra", "Bruno"))).map { it.hero.name }
         assertEquals(setOf("Kagura", "Terizla", "Lapu-Lapu"), names.toSet(), "only Exp and Mid have nobody")
     }
 
     @Test
     fun `changing a pick looks at the team without it`() {
         val board = board(own = listOf("Bruno"), enemy = listOf("Fanny"))
-        assertEquals("Bruno", advisor.picks(board, setOf(GOLD_LANE), changing = Pick(true, 0)).first().hero.name)
-        assertEquals("Karrie", advisor.picks(board, setOf(GOLD_LANE)).first().hero.name)
-    }
-
-    // ─── What is missing ─────────────────────────────────────────────────────
-
-    @Test
-    fun `what is missing is told from the second pick on`() {
-        assertNull(advisor.needs(board(own = listOf("Bruno")), emptySet()))
-        assertEquals("Your team has no tank and no mage, and nobody for Jungle, Mid or Roam yet.", advisor.needs(board(own = listOf("Bruno", "Terizla")), emptySet()))
-        assertEquals("Your team has no tank and no mage, and nobody for Jungle or Mid yet.", advisor.needs(board(own = listOf("Bruno", "Terizla")), setOf(ROAM)))
-        assertNull(advisor.needs(board(own = listOf("Bruno", "Terizla", "Khufra", "Kagura", "Fanny")), emptySet()))
-    }
-
-    @Test
-    fun `a hero with several lanes makes room`() {
-        // Lapu-Lapu came first and leaves Exp to Terizla.
-        assertEquals("Your team has no tank and no mage, and nobody for Roam or Gold yet.", advisor.needs(board(own = listOf("Lapu-Lapu", "Terizla", "Fanny")), emptySet()))
+        assertEquals("Bruno", best(board, GOLD_LANE, place = Pick(true, 0)).first().hero.name)
+        assertEquals("Karrie", best(board, GOLD_LANE).first().hero.name)
     }
 
     // ─── The end ─────────────────────────────────────────────────────────────

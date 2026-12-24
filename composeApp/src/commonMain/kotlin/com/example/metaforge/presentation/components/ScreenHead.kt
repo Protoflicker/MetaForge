@@ -108,6 +108,9 @@ object Signs {
     val Undo = Sign(listOf(listOf(4f to 9f, 15.5f to 9f, 20f to 13.5f, 20f to 14.5f, 15.5f to 19f, 7f to 19f), listOf(9f to 3.5f, 3.5f to 9f, 9f to 14.5f)))
     val Close = Sign(listOf(listOf(5f to 5f, 19f to 19f), listOf(19f to 5f, 5f to 19f)))
     val Search = Sign(listOf(listOf(10f to 3f, 17f to 10f, 10f to 17f, 3f to 10f, 10f to 3f, 11f to 4f), listOf(13.5f to 13.5f, 21f to 21f)))
+    val Star = Sign(solids = listOf(listOf(
+        12f to 2f, 14.8f to 8.9f, 22f to 9.4f, 16.5f to 14.1f, 18.2f to 21.2f, 12f to 17.3f, 5.8f to 21.2f, 7.5f to 14.1f, 2f to 9.4f, 9.2f to 8.9f
+    )))
     val Down = Sign(listOf(listOf(5f to 8.5f, 12f to 15.5f, 19f to 8.5f)))
     val Up = Sign(listOf(listOf(5f to 15.5f, 12f to 8.5f, 19f to 15.5f)))
     val Ban = Sign(listOf(listOf(12f to 2.8f, 21.2f to 12f, 12f to 21.2f, 2.8f to 12f, 12f to 2.8f, 13f to 3.8f), listOf(7.4f to 16.6f, 16.6f to 7.4f)))

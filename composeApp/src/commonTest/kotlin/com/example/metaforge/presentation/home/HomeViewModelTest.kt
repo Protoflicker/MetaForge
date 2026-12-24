@@ -77,7 +77,7 @@ class HomeViewModelTest {
         assertFalse(home.uiState.value.draft!!.isRunning)
 
         val ling = Hero(id = 84, name = "Ling", lane = HeroLane.JUNGLE)
-        drafts.step { it.put(DraftPlace.Ban(0), ling) }
+        drafts.step { it.put(DraftPlace.Ban(true, 0), ling) }
         assertTrue(home.uiState.value.draft!!.isRunning)
     }
 

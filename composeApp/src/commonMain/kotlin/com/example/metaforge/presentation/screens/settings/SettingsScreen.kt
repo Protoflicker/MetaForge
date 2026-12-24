@@ -45,7 +45,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
         }
         ScreenHead("Settings", onBack = null)
         Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).widthIn(max = 520.dp).navigationBarsPadding()
+            Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(scroll).navigationBarsPadding()
                 .padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp)
         ) {
@@ -53,7 +53,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
                 Segments(listOf("Dark", "Light"), if (state.isDark) 0 else 1, { viewModel.setDark(it == 0) })
             }
             Part("Figures") {
-                Words("Updated ${formatLastFetchedTime(state.updatedAt)}. They stay on your phone, so MetaForge works without a connection too.")
+                Words("Updated ${formatLastFetchedTime(state.updatedAt)}. They are kept here, so MetaForge works without a connection too.")
                 CommonButton(if (state.isUpdating) "Updating" else "Update now", viewModel::updateNow, Modifier.fillMaxWidth(), enabled = !state.isUpdating)
                 if (state.isUpdating) Heat(Modifier.fillMaxWidth().height(4.dp))
                 state.message?.let { Words(it) }
@@ -102,6 +102,6 @@ private fun Licences() {
     val text by produceState("") { value = Res.readBytes("files/licences.txt").decodeToString() }
     Text(
         text, style = MFType.text(14.sp), color = MFColors.Dim,
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).widthIn(max = 620.dp).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)
     )
 }

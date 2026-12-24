@@ -1,44 +1,40 @@
 package com.example.metaforge.presentation.screens.draft_arena
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.metaforge.core.util.BackHandler
-import com.example.metaforge.core.util.meantBy
+import com.example.metaforge.core.util.LocalHasKeys
+import com.example.metaforge.core.util.OnStroke
+import com.example.metaforge.core.util.Sideways
+import com.example.metaforge.core.util.Stroke
 import com.example.metaforge.domain.model.DraftPlace
-import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.HeroLane
 import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.presentation.components.ErrorMessage
 import com.example.metaforge.presentation.components.HeroSearch
-import com.example.metaforge.presentation.components.LaneChips
 import com.example.metaforge.presentation.components.LoadingIndicator
-import com.example.metaforge.presentation.components.MainButton
 import com.example.metaforge.presentation.components.ScreenHead
-import com.example.metaforge.presentation.components.SearchField
-import com.example.metaforge.presentation.components.Signs
-import com.example.metaforge.presentation.components.WordTool
-import com.example.metaforge.presentation.components.isOnItsSide
-import com.example.metaforge.presentation.components.pressScale
 import com.example.metaforge.presentation.components.rememberHeroSearch
-import com.example.metaforge.presentation.screens.draft_arena.components.Board
-import com.example.metaforge.presentation.screens.draft_arena.components.BoardActions
-import com.example.metaforge.presentation.screens.draft_arena.components.DraftHead
-import com.example.metaforge.presentation.screens.draft_arena.components.HeroPool
+import com.example.metaforge.presentation.screens.draft_arena.components.Bar
+import com.example.metaforge.presentation.screens.draft_arena.components.HeroGrid
+import com.example.metaforge.presentation.screens.draft_arena.components.LanePanel
+import com.example.metaforge.presentation.screens.draft_arena.components.RankPanel
 import com.example.metaforge.presentation.screens.draft_arena.components.ResultPanel
-import com.example.metaforge.presentation.screens.draft_arena.components.SetupPanel
+import com.example.metaforge.presentation.screens.draft_arena.components.Tabs
+import com.example.metaforge.presentation.screens.draft_arena.components.Team
+import com.example.metaforge.presentation.screens.draft_arena.components.TopBar
 import com.example.metaforge.ui.theme.MFColors
-import com.example.metaforge.ui.theme.MFType
-import com.example.metaforge.ui.theme.capped
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -48,22 +44,18 @@ fun DraftScreen(
     viewModel: DraftViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var showsSetup by rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(MFColors.Ink)) {
+    Sideways(true)
+    Box(Modifier.fillMaxSize().background(MFColors.Ink).windowInsetsPadding(WindowInsets.safeDrawing)) {
         when (val state = uiState) {
-            DraftUiState.Loading -> Column(Modifier.statusBarsPadding()) {
+            DraftUiState.Loading -> Column {
                 ScreenHead("Draft", onNavigateBack)
                 LoadingIndicator(message = "Getting the heroes")
             }
-            is DraftUiState.Error -> Column(Modifier.statusBarsPadding()) {
+            is DraftUiState.Error -> Column {
                 ScreenHead("Draft", onNavigateBack)
                 ErrorMessage(state.message, Modifier.fillMaxSize(), onRetry = viewModel::retry)
             }
-            is DraftUiState.Ready ->
-                if (showsSetup) SetupPanel(
-                    state.plan, state.board.isEmpty, viewModel::changePlan,
-                    onStartOver = { viewModel.startOver(); showsSetup = false }, onClose = { showsSetup = false }
-                ) else DraftTable(state, viewModel, onNavigateBack, { showsSetup = true }, onNavigateToHeroInfo)
+            is DraftUiState.Ready -> DraftTable(state, viewModel, onNavigateBack, onNavigateToHeroInfo)
         }
     }
 }
@@ -71,90 +63,117 @@ fun DraftScreen(
 /** What the player can do on the draft screen. */
 interface DraftActions {
     fun touch(place: DraftPlace)
-    fun touchTeam(isAlly: Boolean)
     fun letGo()
-    fun openBans()
-    fun sayPlace(place: Int)
+    fun sayFirst(isAlly: Boolean)
+    fun saySeat(seat: Int?)
+    fun sayLane(lane: HeroLane?)
+    fun sayRank(rank: String)
+    fun show(tab: HeroTab)
     fun search(query: String)
-    fun chooseLane(lane: HeroLane?)
-    fun choose(hero: HeroMetaEntry, suggestion: Boolean)
+    fun point(hero: HeroMetaEntry)
+    fun tap(hero: HeroMetaEntry)
+    fun confirm()
     fun undo()
     fun goOn()
-    fun changePlan(change: (DraftPlan) -> DraftPlan)
+    fun startNew()
 }
 
-/** Header, board, lanes, heroes and the bar for the thumb. Every part keeps its place through the whole draft. */
+/** The small choices that open over the heroes. */
+enum class Asks { LANE, RANK }
+
+/**
+ * The arrangement of the game's own draft: the bans along the top, the own team at the left, the enemy at the right,
+ * the heroes between them and one large button below.
+ */
 @Composable
-fun DraftTable(state: DraftUiState.Ready, on: DraftActions, onHome: () -> Unit, onSetup: () -> Unit, onNavigateToHeroInfo: (Int) -> Unit) {
+fun DraftTable(state: DraftUiState.Ready, on: DraftActions, onBack: () -> Unit, onAbout: (Int) -> Unit) {
     val search = rememberHeroSearch(on::search)
-    // Two picks or ten bans in a row are typed one after the other; with the next turn the search is over.
-    LaunchedEffect(state.moment) { search.close() }
+    var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
+    var columns by remember { mutableIntStateOf(1) }
+    LaunchedEffect(state.target) { search.close(); asks = null }
+    LaunchedEffect(search.isOpen) { if (search.isOpen) asks = null }
     BackHandler(state.canLetGo) { on.letGo() }
+    BackHandler(asks != null) { asks = null }
 
-    fun choose(hero: HeroMetaEntry, isSuggestion: Boolean) {
-        on.choose(hero, isSuggestion)
-        search.next()
+    fun tap(hero: HeroMetaEntry) {
+        on.tap(hero)
+        search.close()
     }
-    val actions = remember(on) {
-        BoardActions(on::touch, on::touchTeam, on::openBans, { rank -> on.changePlan { it.withRank(rank) } }, on::sayPlace)
-    }
+    Keys(state, search, on, columns)
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Asked before the keyboard takes its part: the layout must not change while somebody types.
-        val isWide = isOnItsSide
-        val bars = WindowInsets.systemBars.asPaddingValues()
-        val isLow = maxHeight - bars.calculateTopPadding() - bars.calculateBottomPadding() < 660.dp
-        val isOver = state.turn == Turn.OVER
-        val board: @Composable (Modifier) -> Unit = { Board(state, actions, it, isTight = isLow && !isWide) }
-        val heroes: @Composable (Modifier) -> Unit = {
-            if (isOver) ResultPanel(state.result, onNavigateToHeroInfo, it) else HeroPool(state, search.isOpen, ::choose, onNavigateToHeroInfo, it, isLow)
+        val isNarrow = maxWidth < 600.dp
+        // A phone's keyboard leaves room for the field and the heroes it finds, and for nothing else.
+        val isTyping = search.isOpen && !LocalHasKeys.current
+        val side = if (isNarrow) maxWidth * 0.23f else (maxWidth * 0.19f).coerceIn(118.dp, 340.dp)
+        val gap = if (maxWidth < 1000.dp) 6.dp else 12.dp
+        // On a high window the cards stay cards and don't become towers.
+        val cardMax = min(side * 0.78f, 190.dp)
+        val tabs: @Composable () -> Unit = {
+            if (!state.isOver) Tabs(state, search, on::show, onEnter = { state.listed.firstOrNull { it.id !in state.taken }?.let(::tap) })
         }
-        val lanes: @Composable (Modifier) -> Unit = { if (!isOver) LaneChips(state.lanes, on::chooseLane, it) }
-        Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)), horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // A phone on its side has no room for the header beside the keyboard.
-            if (isWide && search.isOpen) Spacer(Modifier.statusBarsPadding()) else DraftHead(state, search.isOpen, isFlat = isWide, isLow, onHome, onSetup)
-            // What the search finds needs the room more than the board does. The bar stays where it is, or its field would lose the keyboard.
-            if (isWide) Row(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                val left = (this@BoxWithConstraints.maxWidth * 0.5f).coerceIn(300.dp, 460.dp)
-                Column(Modifier.width(left)) {
-                    if (search.isOpen) Spacer(Modifier.weight(1f)) else board(Modifier.weight(1f).verticalScroll(rememberScrollState()))
-                    ThumbBar(state, search, on, isLow)
+        Column(Modifier.fillMaxSize()) {
+            if (!isTyping) TopBar(state, on, isNarrow)
+            // Seven tabs don't fit between the teams there.
+            if (isNarrow) tabs()
+            Row(Modifier.weight(1f).padding(top = if (isTyping) 0.dp else 4.dp)) {
+                if (!isTyping) Team(state, true, on, { asks = Asks.LANE }, cardMax, Modifier.width(side))
+                Column(Modifier.weight(1f).padding(horizontal = gap)) {
+                    if (state.isOver) ResultPanel(state.result, onAbout, Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 720.dp))
+                    else {
+                        if (!isNarrow) tabs()
+                        Box(Modifier.weight(1f)) {
+                            HeroGrid(state, ::tap, { columns = it }, Modifier.fillMaxSize())
+                            if (asks != null) Box(
+                                Modifier.fillMaxSize().background(MFColors.Ink.copy(alpha = 0.72f)).semantics { contentDescription = "Close" }
+                                    .pointerInput(Unit) { detectTapGestures { asks = null } }
+                            )
+                            when (asks) {
+                                Asks.LANE -> LanePanel(state.plan.lane, { on.sayLane(it); asks = null }, { on.saySeat(null); asks = null }, Modifier.align(Alignment.TopStart))
+                                Asks.RANK -> RankPanel(state.plan.rank, { on.sayRank(it); asks = null }, Modifier.align(Alignment.BottomEnd))
+                                null -> Unit
+                            }
+                        }
+                    }
                 }
-                Column(Modifier.weight(1f)) {
-                    if (!search.isOpen) lanes(Modifier)
-                    heroes(Modifier.weight(1f))
-                }
-            } else Column(Modifier.weight(1f).widthIn(max = 620.dp).padding(horizontal = 16.dp)) {
-                if (!search.isOpen) {
-                    board(Modifier.padding(top = if (isLow) 5.dp else 8.dp))
-                    lanes(Modifier.padding(top = if (isLow) 5.dp else 8.dp))
-                }
-                heroes(Modifier.weight(1f))
-                ThumbBar(state, search, on, isLow)
+                if (!isTyping) Team(state, false, on, {}, cardMax, Modifier.width(side))
             }
+            if (!isTyping) Bar(state, on, onBack, onAbout, { asks = if (asks == Asks.RANK) null else Asks.RANK }, isNarrow)
         }
     }
 }
 
-/** Undo, search and the way on, always in the same place. */
+/** On a computer: letters search, arrows walk through the heroes, Enter takes one and then confirms it. */
 @Composable
-private fun ThumbBar(state: DraftUiState.Ready, search: HeroSearch, on: DraftActions, isTight: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = if (isTight) 3.dp else 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        WordTool(Signs.Undo, "Undo", on::undo, Modifier.background(MFColors.Plate).size(56.dp, 52.dp), enabled = state.canUndo)
-        if (state.turn == Turn.OVER) {
-            MainButton(state.way.label, on::goOn, Modifier.weight(1f))
-            return@Row
+private fun Keys(state: DraftUiState.Ready, search: HeroSearch, on: DraftActions, columns: Int) {
+    fun walk(x: Int, y: Int): Boolean {
+        val heroes = state.listed
+        if (heroes.isEmpty() || state.isOver) return false
+        val step = x + y * columns
+        var at = heroes.indexOfFirst { it.id == state.preview?.hero?.id }
+        if (at < 0) at = if (step > 0) -step else heroes.size - 1 - step
+        // Taken heroes are stepped over.
+        do at += step while (at in heroes.indices && heroes[at].id in state.taken)
+        heroes.getOrNull(at)?.let(on::point)
+        return true
+    }
+    OnStroke { stroke ->
+        when (stroke) {
+            is Stroke.Letter -> if (state.isOver || (stroke.letter == ' ' && !search.isOpen)) false else {
+                search.add(stroke.letter)
+                true
+            }
+            Stroke.Erase -> search.isOpen.also { if (it) search.erase() }
+            is Stroke.Move -> walk(stroke.x, stroke.y)
+            Stroke.Enter -> when {
+                state.isOver -> false
+                search.isOpen && search.text.isNotBlank() && state.listed.none { it.id == state.preview?.hero?.id } -> {
+                    state.listed.firstOrNull { it.id !in state.taken }?.let { on.point(it); search.close() }
+                    true
+                }
+                else -> { search.close(); on.confirm(); true }
+            }
+            Stroke.Undo -> { on.undo(); true }
         }
-        SearchField(search, Modifier.weight(1f), onEnter = {
-            state.listed.takeIf { state.query.isNotBlank() }?.meantBy(state.query)?.takeIf { it.id !in state.taken }?.let { on.choose(it, false); search.next() }
-        })
-        if (!search.isOpen) Box(
-            Modifier.background(if (state.way == Way.CLEAR) MFColors.EnemyTurn else MFColors.Plate).height(52.dp).widthIn(min = 72.dp)
-                .pressScale(onClick = on::goOn).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center
-        ) { Text(state.way.label, style = MFType.strong(15.sp.capped()), color = if (state.way == Way.CLEAR) MFColors.OnSide else MFColors.Text, maxLines = 1, softWrap = false) }
     }
 }

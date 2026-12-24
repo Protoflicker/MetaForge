@@ -21,7 +21,6 @@ import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.domain.model.HeroTier
 import com.example.metaforge.domain.model.StatsScope
-import com.example.metaforge.domain.usecase.listed
 import com.example.metaforge.presentation.components.Blade
 import com.example.metaforge.presentation.components.CommonButton
 import com.example.metaforge.presentation.components.Credit
@@ -42,12 +41,11 @@ import org.koin.compose.viewmodel.koinViewModel
 /** "Mythic, last 7 days" */
 val StatsScope.words: String get() = "${rank.label}, last ${period.label}"
 
-/** "Mythic, solo, Gold" */
+/** "Mythic, Gold" */
 private val DraftPlan.words: String
     get() = listOfNotNull(
         rank,
-        when (partySize) { 1 -> "solo"; 2 -> "duo"; 3 -> "trio"; else -> "squad" },
-        lanes.map { it.shortName }.listed().ifEmpty { null }
+        lane?.shortName
     ).joinToString(", ")
 
 /** The way into a draft first, then what is strong right now. */
@@ -68,18 +66,17 @@ fun HomeScreen(
                 MetaforgeLogo(size = 42.dp)
                 Text("MetaForge", style = MFType.name(34.sp.capped()), color = MFColors.Text, modifier = Modifier.padding(start = 10.dp).semantics { heading() })
             }
-            Text("Tells you whom to ban and pick in Mobile Legends.", style = MFType.text(15.sp), color = MFColors.Text)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             val draft = uiState.draft
             if (draft?.isRunning == true) {
                 MainButton(
-                    "Back to your draft", onOpenDraft,
+                    "Draft", onOpenDraft,
                     note = if (draft.picked > 0) "${draft.picked} of 10 picks" else if (draft.banned == 1) "1 ban so far" else "${draft.banned} bans so far"
                 )
                 Spacer(Modifier.height(5.dp))
                 CommonButton("New draft", onNewDraft, Modifier.fillMaxWidth())
             } else {
-                MainButton("Start a draft", onNewDraft, note = draft?.plan?.words)
+                MainButton("Draft", onNewDraft, note = draft?.plan?.words)
                 if (draft?.isComplete == true) {
                     Spacer(Modifier.height(5.dp))
                     CommonButton("See your last draft", onOpenDraft, Modifier.fillMaxWidth())
@@ -107,8 +104,6 @@ fun HomeScreen(
                 val high = minOf(58.dp, maxWidth * 0.17f)
                 Blade(high, letters = 31.sp * (high / 58.dp), onTier = { onNavigateToHeroList(it) })
             }
-            Spacer(Modifier.height(6.dp))
-            Text("SS are the strongest right now, D the weakest. Tap a letter to see its heroes.", style = MFType.text(14.sp), color = MFColors.Dim)
 
             if (ready != null) {
                 Spacer(Modifier.height(24.dp))

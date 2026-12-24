@@ -19,18 +19,14 @@ interface DraftRepository {
     fun getAllHeroes(): Flow<List<Hero>>
     suspend fun syncHeroes()
 
-    /** Starts an empty draft with the rank, party and lanes of the last one. [undo] brings the old board back. */
+    /** Starts an empty draft with the rank and lane of the last one. [undo] brings the old board back. */
     suspend fun startDraft()
 
     /** Changes the plan and keeps the board. It is not a step, so [undo] leaves it alone. */
     suspend fun changePlan(change: (DraftPlan) -> DraftPlan)
 
-    /**
-     * One step on the board that [undo] takes back.
-     *
-     * @param plan for a step that also settles something about the plan, such as the own place
-     */
-    suspend fun step(plan: (DraftPlan) -> DraftPlan = { it }, change: (DraftState) -> DraftState)
+    /** One step on the board that [undo] takes back. */
+    suspend fun step(change: (DraftState) -> DraftState)
 
     suspend fun undo()
 }

@@ -25,7 +25,9 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.example.metaforge.core.util.BackHandler
 import com.example.metaforge.core.util.LocalNavigationBelow
+import com.example.metaforge.core.util.hasKeys
 import com.example.metaforge.domain.model.HeroTier
 import com.example.metaforge.domain.repository.DraftRepository
 import com.example.metaforge.presentation.components.isOnItsSide
@@ -97,6 +99,9 @@ private fun Screens(navController: NavHostController, modifier: Modifier) {
     val drafts: DraftRepository = koinInject()
     val scope = rememberCoroutineScope()
 
+    // Esc and the mouse button for back on a computer. A phone tells the navigation itself.
+    val entry by navController.currentBackStackEntryAsState()
+    BackHandler(hasKeys && entry != null && navController.previousBackStackEntry != null) { navController.popBackStack() }
     // A second tap while a screen is still coming or going must not open it twice or leave two at once.
     fun NavBackStackEntry.go(route: String) {
         if (lifecycle.currentState == Lifecycle.State.RESUMED) navController.navigate(route) { launchSingleTop = route == Routes.DRAFT }

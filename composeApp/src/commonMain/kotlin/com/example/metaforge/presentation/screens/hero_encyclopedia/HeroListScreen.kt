@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.metaforge.core.util.asPercent
 import com.example.metaforge.core.util.bottomBar
+import com.example.metaforge.core.util.OnStroke
+import com.example.metaforge.core.util.Stroke
 import com.example.metaforge.core.util.meantBy
 import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.domain.model.HeroTier
@@ -82,12 +84,23 @@ fun HeroListScreen(
     var isOpen by rememberSaveable { mutableStateOf(false) }
     val search = rememberHeroSearch(viewModel::search)
 
+    fun meant() = (uiState as? TierListUiState.Ready)?.let { it.found.meantBy(it.query) }
+    // On a computer one just types.
+    OnStroke { stroke ->
+        when (stroke) {
+            is Stroke.Letter -> (uiState is TierListUiState.Ready && (search.isOpen || stroke.letter != ' ')).also { if (it) search.add(stroke.letter) }
+            Stroke.Erase -> search.isOpen.also { if (it) search.erase() }
+            Stroke.Enter -> meant()?.let { onNavigateToHeroInfo(it.id); true } ?: false
+            else -> false
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(MFColors.Ink).statusBarsPadding()) {
         // Asked before the keyboard takes its part: the field must not move while somebody types.
         val isWide = isOnItsSide
         val ready = uiState as? TierListUiState.Ready
         val field: @Composable (Modifier) -> Unit = { modifier ->
-            SearchField(search, modifier, onEnter = { ready?.found?.meantBy(ready.query)?.let { onNavigateToHeroInfo(it.id) } })
+            SearchField(search, modifier, onEnter = { meant()?.let { onNavigateToHeroInfo(it.id) } })
         }
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime), horizontalAlignment = Alignment.CenterHorizontally) {
             ScreenHead("Heroes", onBack = null) {
@@ -97,7 +110,7 @@ fun HeroListScreen(
             when (val state = uiState) {
                 TierListUiState.Loading -> LoadingIndicator(message = "Getting the heroes")
                 is TierListUiState.Error -> ErrorMessage(state.message, Modifier.fillMaxSize(), onRetry = viewModel::retry)
-                is TierListUiState.Ready -> Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f)) {
+                is TierListUiState.Ready -> Column(Modifier.widthIn(max = 1180.dp).fillMaxWidth().weight(1f)) {
                     if (!search.isOpen) {
                         AnimatedVisibility(isOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                             ScopePanel(state, viewModel::showScope, viewModel::sortBy)
