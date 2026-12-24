@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <title>Two places of the board and the cut between them</title>
+  <path fill="#071A2C" d="M0 0 H108 V108 H0 Z"/>
+  <path fill="#EAF4FC" d="M36.01 31.89 L71.99 31.89 L71.99 44.63 L36.01 54.37 Z"/>
+  <path fill="#F08A3C" d="M36.01 57.00 L71.99 47.26 L71.99 54.37 L36.01 64.12 Z"/>
+  <path fill="#2F95F2" d="M36.01 66.74 L71.99 57.00 L71.99 76.11 L36.01 76.11 Z"/>
+</svg>

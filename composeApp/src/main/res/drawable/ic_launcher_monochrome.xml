@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The helmet for themed icons. The visor stays open. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54 25.5 L54 49.75 L32.5 55.55 L35.5 34.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54 25.5 L72.5 34.5 L75.5 43.95 L54 49.75 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32.5 64.05 L51.4 58.95 L51.4 82.5 L38 72 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56.6 57.55 L75.5 52.45 L70 72 L56.6 82.5 Z" />
+</vector>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <title>MetaForge</title>
+  <!-- A hero's helmet, just out of the forge. The visor is the slanted cut of the draft board, still hot. -->
+  <g id="ground">
+    <path fill="#123B5D" d="M0 0 H108 V108 H0 Z"/>
+    <path fill="#081F35" d="M0 68.58 L108 39.42 V108 H0 Z"/>
+  </g>
+  <!-- Launchers show the middle 72 and never cut into a circle of 66 there. -->
+  <g id="helmet">
+    <path fill="#EAF4FC" d="M54 25.5 L54 49.75 L32.5 55.55 L35.5 34.5 Z"/>
+    <path fill="#BFD6E8" d="M54 25.5 L72.5 34.5 L75.5 43.95 L54 49.75 Z"/>
+    <path fill="#2F95F2" d="M32.5 64.05 L51.4 58.95 L51.4 82.5 L38 72 Z"/>
+    <path fill="#1767B8" d="M56.6 57.55 L75.5 52.45 L70 72 L56.6 82.5 Z"/>
+  </g>
+  <g id="visor">
+    <path fill="#F08A3C" d="M32.5 55.55 L75.5 43.95 L75.5 52.45 L32.5 64.05 Z"/>
+  </g>
+</svg>
