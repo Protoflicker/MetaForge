@@ -131,8 +131,8 @@ android {
         applicationId = "com.example.metaforge"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
         // Inject API key from local.properties
@@ -244,17 +244,16 @@ tasks.register<JacocoReport>("jacocoTestReport") {
     // Ant glob; multi-segment ones (`**/a/b/c/**`) silently no-op, so we stick
     // to the leaf folder name and prune internal noise via excludes below.
     val includePatterns = listOf(
-        "**/draft_arena/**",       // DraftViewModel + DraftUiState (Screen excluded)
-        "**/draft_setup/**",       // DraftSetupViewModel
+        "**/draft_arena/**",       // DraftViewModel, DraftUiState, DraftWords (Screen excluded)
         "**/home/**",              // HomeViewModel
-        "**/hero_select/**",       // HeroSelectViewModel
         "**/hero_encyclopedia/**", // TierListViewModel
         "**/heroselect/**",        // HeroInfoViewModel
         "**/local/**",             // data.local — HeroMetaRepository, HeroMetaService, DraftPreferences
         "**/repository/**",        // data.repository — DraftRepositoryImpl, HeroStatsRepositoryImpl, HeroSync
         "**/api/**",               // data.remote.api — MLBBApiService
-        "**/model/**",             // domain.model — DraftState etc.
-        "**/util/**"               // core.util — LastFetchFormatter, Numbers, Pictures
+        "**/model/**",             // domain.model — DraftState, DraftPlan etc.
+        "**/usecase/**",           // domain.usecase — DraftAdvisor
+        "**/util/**"               // core.util — NameSearch, LastFetchFormatter, Numbers, Pictures
     )
 
     val excludePatterns = listOf(
@@ -271,8 +270,7 @@ tasks.register<JacocoReport>("jacocoTestReport") {
         "**/HeroRecommendation*", "**/SynergyResult*",
         // Legacy NoteAI scaffolding (lives in the same packages)
         "**/Note*", "**/Gemini*", "**/AIRepository*", "**/SystemPrompts*", "**/UserPreferences*", "**/WritingStyle*",
-        // Trivial DataClass
-        "**/DraftSetupUiState*",
+        "**/*NoteUseCase*", "**/*NotesUseCase*", "**/ImproveWriting*", "**/GenerateIdeas*",
         // Generic build noise
         "**/BuildConfig*", "**/R.class", "**/R$*.class",
         "**/Manifest*.*", "**/*Test*.*"

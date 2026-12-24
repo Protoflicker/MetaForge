@@ -10,12 +10,13 @@
 **MetaForge** adalah *mobile multiplatform* draft advisor untuk *Mobile Legends: Bang Bang*. Aplikasi ini memberi rekomendasi **ban & pick** secara real-time berdasarkan data meta terkini (tier, counter, synergy, lane) sehingga pemain tidak perlu menghafal 120+ hero saat sesi draft 30 detik.
 
 ## Features
-- **Draft Simulator** — fase ban & pick 5v5 dengan snake order (1-2-2-2-2-1), tier-aware ban count (Epic=3, Legend=4, Mythic=5). Tiap langkah bisa di-undo dan draft tetap tersimpan kalau aplikasi ditutup di tengah game.
-- **Smart Recommendations** — ban & pick suggestions per lane preferensi, dengan bonus counter (+20) dan synergy (+10).
-- **Click-to-Apply** — tap kartu rekomendasi langsung mengisi slot ban/pick yang sesuai (lane↔slot mapping untuk Solo/Duo/Trio, named slot untuk Squad).
-- **Hero Encyclopedia & Tier List** — 134 hero dengan filter lane, pilihan rank (Epic sampai Mythical Glory) dan periode (3/7/30 hari). Halaman detail menampilkan grafik 30 hari, statistik di tiap rank, dan matchup yang terukur.
-- **Offline-First** — data terakhir disimpan di HP. Saat pertama kali dibuka tanpa internet, aplikasi memakai snapshot statistik asli yang ikut di dalam APK.
-- **Dark/Light Mode** + version display di Settings.
+- **Draft Simulator:** satu tap dari Home langsung ke papan draft, tanpa formulir. Urutan pick 1-2-2-2-2-1, jumlah ban mengikuti rank (Epic=3, Legend=4, Mythic=5). Satu kalimat di atas layar selalu menyebut giliran siapa dan apa yang harus di-tap.
+- **Smart Recommendations:** tiga saran ban atau pick dengan satu alasan singkat, misalnya "Strong against Ling" atau "Your team has no tank yet". Dihitung dari tier, counter (+20), lawan yang berbahaya (-15), synergy (+10), dan role yang belum ada di tim (+15).
+- **Tap to Fill:** tap satu hero untuk mengisi slot yang menyala. Slot mana pun bisa diisi di luar urutan, diganti, atau dikosongkan. Setiap langkah bisa di-undo dan draft tetap tersimpan kalau aplikasi ditutup di tengah game.
+- **Pencarian cepat:** kolom pencarian selalu ada di bawah layar draft, cukup satu dua huruf, dan salah ketik dimaafkan ("farsa" menemukan Pharsa).
+- **Hero Encyclopedia & Tier List:** 134 hero dengan filter lane, pilihan rank (Epic sampai Mythical Glory) dan periode (3/7/30 hari). Halaman detail menampilkan grafik 30 hari, statistik di tiap rank, dan matchup yang terukur.
+- **Offline-First:** data terakhir disimpan di HP. Saat pertama kali dibuka tanpa internet, aplikasi memakai snapshot statistik asli yang ikut di dalam APK.
+- **Dark/Light Mode** dan versi aplikasi di Settings.
 
 ## Tech Stack
 Kotlin Multiplatform (Android + iOS) · Compose Multiplatform · Ktor · SQLDelight · DataStore · Koin · Coil 3 · GitHub Actions
@@ -39,7 +40,7 @@ Build release APK: lihat [§8 Build Release APK](#build-release-apk).
 
 ## Download
 - **Latest Release APK:** [GitHub Releases](https://github.com/Protoflicker/MetaForge/releases/latest)
-- Versi 1.1.0 memakai signing key baru. Kalau versi 1.0.0 masih terpasang, uninstall dulu.
+- Versi 1.2.0 bisa dipasang langsung di atas 1.1.0, draft yang tersimpan tetap ada. Kalau versi 1.0.0 masih terpasang, uninstall dulu karena signing key-nya berbeda.
 
 ## Screenshots
 | Home | Draft | Tier list | Hero |
@@ -129,6 +130,17 @@ Ketentuan layanan: cantumkan kredit di aplikasi (ada di Home, halaman hero, dan 
 ---
 
 ## 5. Fitur Utama
+
+### Versi 1.2.0 (setelah UAS)
+* **Draft tanpa formulir:** *Start a draft* di Home langsung membuka papan draft dengan tiga saran pertama. Di versi 1.1.0 perlu empat tap, sekarang satu. Rank, party, lane, dan urutan pick diingat dari draft sebelumnya dan bisa diganti kapan saja lewat *Setup* tanpa menghapus isi draft.
+* **Selalu jelas harus apa:** satu kalimat di atas layar menyebut giliran siapa dan apa yang harus di-tap. Slot yang akan terisi menyala.
+* **Satu tap per hero:** tap potret hero untuk mengisi slot. Tap slot mana pun untuk mengisinya di luar urutan, menggantinya, atau mengosongkannya. *Undo* selalu di kiri bawah dan masih bisa dipakai setelah aplikasi ditutup.
+* **Ban dalam satu daftar:** tidak perlu mencatat tim mana yang mem-ban. *To picks* pindah ke fase pick walau ban belum penuh, dan *Skip* melewati slot yang tidak diketahui.
+* **Tiga saran dengan alasan singkat,** kelemahannya juga ditulis. Di giliran lawan, hero yang paling sering dipilih di rank itu muncul lebih dulu.
+* **Pencarian yang memaafkan salah ketik:** "farsa" menemukan Pharsa, "yss" menemukan Yi Sun-shin. Pencarian yang sama dipakai di daftar hero.
+* **Hasil draft:** draft siapa yang lebih baik, alasannya dalam dua atau tiga kalimat, dan hero lawan yang perlu diwaspadai. *New draft* mulai lagi dengan setelan yang sama.
+* **Navigasi di bawah layar:** Home, Draft, Heroes, dan Settings, lengkap dengan namanya.
+* **Ikon baru:** helm yang baru keluar dari tempaan, dengan potongan miring yang masih panas sebagai celah mata. Bentuknya vector, dan ada versi satu warna untuk *themed icons* Android 13. File SVG ada di `docs/icon/`.
 
 ### Versi 1.1.0 (setelah UAS)
 * **Statistik asli lagi:** domain `mlbb.rone.dev` sudah mati, jadi versi 1.0.0 tidak mendapat statistik baru lagi. Versi ini memakai alamat baru dari layanan yang sama (lihat §4.1) dan tidak pernah mengarang angka: yang tidak diketahui ditampilkan sebagai "–".
@@ -238,13 +250,13 @@ composeApp/src/
 │   │   ├── remote/         # HeroMetaFetcher (GitHub), MLBBApiService
 │   │   └── repository/     # DraftRepositoryImpl, HeroStatsRepositoryImpl, HeroSync
 │   ├── domain/
-│   │   ├── model/          # Hero, DraftState, DraftPlan, HeroMetaEntry, HeroTier, HeroLane
+│   │   ├── model/          # Hero, DraftState, DraftPlan, DraftPlace, HeroMetaEntry, HeroTier, HeroLane
 │   │   ├── repository/     # DraftRepository, HeroStatsRepository interfaces
-│   │   └── usecase/        # NoteUseCases
+│   │   └── usecase/        # DraftAdvisor (saran dan hasil draft), NoteUseCases
 │   └── presentation/
-│       ├── components/     # Blade (skala tier), HeroCut, RateCurve, tombol, judul
-│       ├── screens/        # Home, DraftSetup, DraftArena, HeroList, HeroInfo, Settings
-│       ├── navigation/     # AppNavHost, Routes, BottomNavItem
+│       ├── components/     # Blade (skala tier), HeroCard, LaneChips, SearchField, RateCurve, tombol, judul
+│       ├── screens/        # Home, DraftArena, HeroList, HeroInfo, Settings
+│       ├── navigation/     # AppNavHost (dengan Routes), NavigationBar
 │       └── theme/          # MetaForgeTheme
 ├── androidMain/
 │   ├── core/di/            # AndroidModule (DataStore, DB driver, ConnectivityObserver)
@@ -265,6 +277,7 @@ composeApp/src/
 | W15  Sprint 5: Final Preparation | ✅ Done | Click-to-apply recommendations, Squad recommendation auto-refresh, release-signing template, version display in Settings, DEMO_SCRIPT.md, Mermaid architecture diagram, CI re-greened |
 | W16  UAS: Final Demo Day | ✅ Done | Presentation |
 | Setelah UAS: v1.1.0 | ✅ Done | Alamat baru API statistik, desain baru semua layar, draft tersimpan + undo, halaman hero dengan grafik, 127 unit tests |
+| Setelah UAS: v1.2.0 | ✅ Done | Draft tanpa formulir, satu tap sampai saran pertama, pencarian yang memaafkan salah ketik, hasil draft dalam kalimat biasa, navigasi bawah, ikon baru, 148 unit tests + 11 UI tests |
 
 ---
 
@@ -283,21 +296,21 @@ composeApp/src/
 ### Unit Tests (JVM  no device needed)
 ```bash
 ./gradlew :composeApp:testDebugUnitTest
-# Expected: 127 tests, 0 failures
+# Expected: 148 tests, 0 failures
 ```
-*Tests cover: draft state & snake order, whole drafts with undo, suggestions, setup, tier list, hero page, hero search, API host fallback, merged hero list, stored figures, sync throttle, saved draft, formatters.*
+*Tests cover: draft state & pick order, whole drafts with undo, the sentence above the board, suggestions and the result, hero search with typing mistakes, drafts saved by 1.1.0, home, tier list, hero page, API host fallback, merged hero list, stored figures, sync throttle, formatters.*
 
 ### UI Tests / Instrumented Tests (requires connected Android device or emulator)
 ```bash
 ./gradlew :composeApp:connectedDebugAndroidTest
 ```
-*9 tests cover: DraftSetupScreen tier chips, ban-count label, start gate, Squad mode, party size flow, pick numbers per side.*
+*11 tests cover: suggestions right after the start, one-tap bans, undo, skipping bans, taking a suggestion, changing and clearing a place, picks out of order, search with a typing mistake, rank change, squad mode, the result and the next draft.*
 
 ### Coverage Report
 ```bash
 ./gradlew :composeApp:jacocoTestReport
 # Open: composeApp/build/reports/jacoco/jacocoTestReport/html/index.html
-# Result: 82% instruction, 71% branch (business logic scope)
+# Result: 85% instruction, 76% branch (business logic scope)
 ```
 
 ### Build Release APK
