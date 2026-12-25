@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.metaforge.data.local.HeroSnapshotSource
 import com.example.metaforge.data.local.datastore.DraftPreferences
 import com.example.metaforge.data.local.datastore.ThemePreferences
+import com.example.metaforge.data.local.datastore.TourPreferences
 import com.example.metaforge.data.repository.HeroSync
 import com.example.metaforge.ui.theme.MFThemeState
 import kotlinx.coroutines.CancellationException
@@ -18,7 +19,8 @@ class SettingsViewModel(
     private val themePrefs: ThemePreferences,
     private val draftPrefs: DraftPreferences,
     private val sync: HeroSync,
-    private val snapshot: HeroSnapshotSource
+    private val snapshot: HeroSnapshotSource,
+    private val tours: TourPreferences
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(SettingsUiState(isDark = MFThemeState.isDark))
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -36,6 +38,11 @@ class SettingsViewModel(
 
     fun setDark(isDark: Boolean) {
         viewModelScope.launch { themePrefs.setDarkTheme(isDark) }
+    }
+
+    /** Every screen explains itself again, beginning with the first one. */
+    fun showTour(onReady: () -> Unit) {
+        viewModelScope.launch { tours.forget(); onReady() }
     }
 
     fun updateNow() {

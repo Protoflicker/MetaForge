@@ -17,7 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.metaforge.presentation.components.Sign
 import com.example.metaforge.presentation.components.Signs
+import com.example.metaforge.presentation.components.Spot
 import com.example.metaforge.presentation.components.WordTool
+import com.example.metaforge.presentation.components.tourSpot
 import com.example.metaforge.ui.theme.MFColors
 
 /** The four parts of the app. */
@@ -30,7 +32,7 @@ enum class AppPart(val word: String, val sign: Sign) {
 fun NavigationBar(current: AppPart?, onGo: (AppPart) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().background(MFColors.Plate).navigationBarsPadding().height(58.dp)) {
         AppPart.entries.forEach { part ->
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.weight(1f).fillMaxHeight().spotOf(part)) {
                 Part(part, part == current, onGo, Modifier.fillMaxWidth().fillMaxHeight())
                 if (part == current) Box(Modifier.fillMaxWidth().height(3.dp).background(MFColors.Blue))
             }
@@ -46,13 +48,16 @@ fun NavigationRail(current: AppPart?, onGo: (AppPart) -> Unit, modifier: Modifie
         verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally
     ) {
         AppPart.entries.forEach { part ->
-            Box(Modifier.fillMaxWidth().height(60.dp)) {
+            Box(Modifier.fillMaxWidth().height(60.dp).spotOf(part)) {
                 Part(part, part == current, onGo, Modifier.fillMaxWidth().fillMaxHeight())
                 if (part == current) Box(Modifier.width(3.dp).fillMaxHeight().background(MFColors.Blue))
             }
         }
     }
 }
+
+/** The tour shows where the hero list is. */
+private fun Modifier.spotOf(part: AppPart) = if (part == AppPart.HEROES) tourSpot(Spot.HEROES) else this
 
 @Composable
 private fun Part(part: AppPart, isCurrent: Boolean, onGo: (AppPart) -> Unit, modifier: Modifier) =

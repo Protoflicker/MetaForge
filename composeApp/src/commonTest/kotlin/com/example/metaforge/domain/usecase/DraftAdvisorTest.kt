@@ -59,10 +59,10 @@ class DraftAdvisorTest {
 
     /** The first [count] heroes for the own team's next place, with what the app says about each. */
     private fun best(board: DraftState, lane: HeroLane? = null, count: Int = 3, place: Pick = Pick(true, board.allyCount)): List<Suggestion> =
-        advisor.picks(board, place, lane).take(count).map { advisor.about(it, board, place, lane) }
+        advisor.picks(board, place, setOfNotNull(lane)).take(count).map { advisor.about(it, board, place, setOfNotNull(lane)) }
 
     private fun about(name: String, board: DraftState, lane: HeroLane? = null) =
-        advisor.about(heroes.first { it.name == name }, board, Pick(true, board.allyCount), lane)
+        advisor.about(heroes.first { it.name == name }, board, Pick(true, board.allyCount), setOfNotNull(lane))
 
     private fun List<Suggestion>.words() = map { it.hero.name to it.reason }
 
@@ -73,7 +73,7 @@ class DraftAdvisorTest {
         val own = Ban(true, 0)
         assertEquals(
             listOf("Fanny" to "Banned in 64% of Mythic matches", "Khufra" to "Wins 50% of its Mythic matches", "Bruno" to "Banned in 30% of Mythic matches"),
-            advisor.bans(DraftState(), own).take(3).map { advisor.about(it, DraftState(), own, null) }.words()
+            advisor.bans(DraftState(), own).take(3).map { advisor.about(it, DraftState(), own) }.words()
         )
         val board = board(bans = listOf("Fanny", "Khufra"))
         assertEquals(listOf("Bruno", "Kagura", "Karrie"), advisor.bans(board, Ban(true, 2)).take(3).map { it.name })
@@ -106,7 +106,7 @@ class DraftAdvisorTest {
     @Test
     fun `an enemy hero is looked at from the other side`() {
         val board = board(own = listOf("Miya", "Khufra"))
-        val fanny = advisor.about(heroes.first(), board, Pick(false, 0), null)
+        val fanny = advisor.about(heroes.first(), board, Pick(false, 0))
         assertEquals("Strong against your Miya" to "Weak against your Khufra", fanny.reason to fanny.warning)
     }
 
@@ -123,7 +123,7 @@ class DraftAdvisorTest {
 
     @Test
     fun `heroes of the lane come before all others`() {
-        val names = advisor.picks(board(), Pick(true, 0), GOLD_LANE).map { it.name }
+        val names = advisor.picks(board(), Pick(true, 0), setOf(GOLD_LANE)).map { it.name }
         assertEquals(setOf("Bruno", "Karrie", "Miya", "Layla", "Dori"), names.take(5).toSet())
         assertEquals(heroes.size, names.size, "nobody is hidden")
     }

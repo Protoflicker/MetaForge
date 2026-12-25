@@ -72,7 +72,7 @@ class HomeViewModelTest {
         val home = home()
         assertNull(home.uiState.value.draft, "nobody drafted on this phone yet")
 
-        drafts.startDraft()
+        drafts.startDraft(DraftPlan())
         assertEquals(LastDraft(DraftPlan(), banned = 0, picked = 0, isComplete = false), home.uiState.value.draft)
         assertFalse(home.uiState.value.draft!!.isRunning)
 
@@ -84,7 +84,7 @@ class HomeViewModelTest {
     @Test
     fun `a finished draft makes room for the next one`() = runTest {
         val home = home()
-        drafts.startDraft()
+        drafts.startDraft(DraftPlan())
         drafts.step { it.copy(bansClosed = true).put(DraftPlace.Pick(true, 0), Hero(id = 84, name = "Ling", lane = HeroLane.JUNGLE)) }
         drafts.step { state -> state.pass(state.waves().flatten()) }
         assertEquals(LastDraft(DraftPlan(), banned = 0, picked = 1, isComplete = true), home.uiState.value.draft)
@@ -94,7 +94,7 @@ class HomeViewModelTest {
     @Test
     fun `the way into a draft is there when the heroes can not be loaded`() = runTest {
         problem = IllegalStateException("The heroes are gone.")
-        drafts.startDraft()
+        drafts.startDraft(DraftPlan())
         val home = home()
         assertEquals("The heroes are gone.", assertIs<Figures.Error>(home.uiState.value.figures).message)
         assertEquals("Mythic", home.uiState.value.draft?.plan?.rank)

@@ -32,7 +32,7 @@ class HeroSyncTest {
         }
         override fun getDraft(): Flow<Draft> = flowOf(Draft())
         override fun getAllHeroes(): Flow<List<Hero>> = flowOf(emptyList())
-        override suspend fun startDraft() {}
+        override suspend fun startDraft(plan: DraftPlan) {}
         override suspend fun changePlan(change: (DraftPlan) -> DraftPlan) {}
         override suspend fun step(change: (DraftState) -> DraftState) {}
         override suspend fun undo() {}

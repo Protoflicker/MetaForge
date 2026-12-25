@@ -20,6 +20,7 @@ import com.example.metaforge.data.local.HeroSnapshotSource
 import com.example.metaforge.data.local.datastore.DraftPreferences
 import com.example.metaforge.data.local.datastore.ThemePreferences
 import com.example.metaforge.data.repository.HeroSync
+import com.example.metaforge.presentation.components.Grown
 import com.example.metaforge.presentation.components.LocalOnline
 import com.example.metaforge.presentation.components.Signs
 import com.example.metaforge.presentation.components.Tool
@@ -78,7 +79,9 @@ private fun AppContent() {
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                 ) {
                     CompositionLocalProvider(LocalOnline provides isConnected) {
-                        AppNavHost(navController = rememberNavController())
+                        val navController = rememberNavController()
+                        // Made for a window of about this size; a larger one shows everything larger.
+                        BoxWithConstraints { Grown(1280.dp, 720.dp) { AppNavHost(navController) } }
                     }
                 }
             }

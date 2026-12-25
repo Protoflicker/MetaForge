@@ -1,15 +1,11 @@
 package com.example.metaforge.presentation.screens.draft_arena
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,7 +15,7 @@ import com.example.metaforge.core.util.OnStroke
 import com.example.metaforge.core.util.Sideways
 import com.example.metaforge.core.util.Stroke
 import com.example.metaforge.domain.model.DraftPlace
-import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.presentation.components.ErrorMessage
 import com.example.metaforge.presentation.components.HeroSearch
@@ -28,12 +24,11 @@ import com.example.metaforge.presentation.components.ScreenHead
 import com.example.metaforge.presentation.components.rememberHeroSearch
 import com.example.metaforge.presentation.screens.draft_arena.components.Bar
 import com.example.metaforge.presentation.screens.draft_arena.components.HeroGrid
-import com.example.metaforge.presentation.screens.draft_arena.components.LanePanel
-import com.example.metaforge.presentation.screens.draft_arena.components.RankPanel
 import com.example.metaforge.presentation.screens.draft_arena.components.ResultPanel
 import com.example.metaforge.presentation.screens.draft_arena.components.Tabs
 import com.example.metaforge.presentation.screens.draft_arena.components.Team
 import com.example.metaforge.presentation.screens.draft_arena.components.TopBar
+import com.example.metaforge.presentation.screens.draft_setup.SetupPage
 import com.example.metaforge.ui.theme.MFColors
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -41,6 +36,7 @@ import org.koin.compose.viewmodel.koinViewModel
 fun DraftScreen(
     onNavigateBack: () -> Unit,
     onNavigateToHeroInfo: (Int) -> Unit,
+    onNewDraft: () -> Unit,
     viewModel: DraftViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -55,7 +51,7 @@ fun DraftScreen(
                 ScreenHead("Draft", onNavigateBack)
                 ErrorMessage(state.message, Modifier.fillMaxSize(), onRetry = viewModel::retry)
             }
-            is DraftUiState.Ready -> DraftTable(state, viewModel, onNavigateBack, onNavigateToHeroInfo)
+            is DraftUiState.Ready -> DraftTable(state, viewModel, onNavigateBack, onNavigateToHeroInfo, onNewDraft)
         }
     }
 }
@@ -64,10 +60,7 @@ fun DraftScreen(
 interface DraftActions {
     fun touch(place: DraftPlace)
     fun letGo()
-    fun sayFirst(isAlly: Boolean)
-    fun saySeat(seat: Int?)
-    fun sayLane(lane: HeroLane?)
-    fun sayRank(rank: String)
+    fun changePlan(change: (DraftPlan) -> DraftPlan)
     fun show(tab: HeroTab)
     fun search(query: String)
     fun point(hero: HeroMetaEntry)
@@ -75,25 +68,23 @@ interface DraftActions {
     fun confirm()
     fun undo()
     fun goOn()
-    fun startNew()
 }
-
-/** The small choices that open over the heroes. */
-enum class Asks { LANE, RANK }
 
 /**
  * The arrangement of the game's own draft: the bans along the top, the own team at the left, the enemy at the right,
  * the heroes between them and one large button below.
  */
 @Composable
-fun DraftTable(state: DraftUiState.Ready, on: DraftActions, onBack: () -> Unit, onAbout: (Int) -> Unit) {
+fun DraftTable(state: DraftUiState.Ready, on: DraftActions, onBack: () -> Unit, onAbout: (Int) -> Unit, onNew: () -> Unit) {
+    var isSetup by rememberSaveable { mutableStateOf(false) }
+    if (isSetup) {
+        BackHandler { isSetup = false }
+        return SetupPage("Draft setup", state.plan, on::changePlan, { isSetup = false }, button = "Back to the draft", onButton = { isSetup = false })
+    }
     val search = rememberHeroSearch(on::search)
-    var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
     var columns by remember { mutableIntStateOf(1) }
-    LaunchedEffect(state.target) { search.close(); asks = null }
-    LaunchedEffect(search.isOpen) { if (search.isOpen) asks = null }
+    LaunchedEffect(state.target) { search.close() }
     BackHandler(state.canLetGo) { on.letGo() }
-    BackHandler(asks != null) { asks = null }
 
     fun tap(hero: HeroMetaEntry) {
         on.tap(hero)
@@ -117,28 +108,17 @@ fun DraftTable(state: DraftUiState.Ready, on: DraftActions, onBack: () -> Unit, 
             // Seven tabs don't fit between the teams there.
             if (isNarrow) tabs()
             Row(Modifier.weight(1f).padding(top = if (isTyping) 0.dp else 4.dp)) {
-                if (!isTyping) Team(state, true, on, { asks = Asks.LANE }, cardMax, Modifier.width(side))
+                if (!isTyping) Team(state, true, on, cardMax, Modifier.width(side))
                 Column(Modifier.weight(1f).padding(horizontal = gap)) {
                     if (state.isOver) ResultPanel(state.result, onAbout, Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 720.dp))
                     else {
                         if (!isNarrow) tabs()
-                        Box(Modifier.weight(1f)) {
-                            HeroGrid(state, ::tap, { columns = it }, Modifier.fillMaxSize())
-                            if (asks != null) Box(
-                                Modifier.fillMaxSize().background(MFColors.Ink.copy(alpha = 0.72f)).semantics { contentDescription = "Close" }
-                                    .pointerInput(Unit) { detectTapGestures { asks = null } }
-                            )
-                            when (asks) {
-                                Asks.LANE -> LanePanel(state.plan.lane, { on.sayLane(it); asks = null }, { on.saySeat(null); asks = null }, Modifier.align(Alignment.TopStart))
-                                Asks.RANK -> RankPanel(state.plan.rank, { on.sayRank(it); asks = null }, Modifier.align(Alignment.BottomEnd))
-                                null -> Unit
-                            }
-                        }
+                        HeroGrid(state, ::tap, { columns = it }, Modifier.weight(1f).fillMaxWidth())
                     }
                 }
-                if (!isTyping) Team(state, false, on, {}, cardMax, Modifier.width(side))
+                if (!isTyping) Team(state, false, on, cardMax, Modifier.width(side))
             }
-            if (!isTyping) Bar(state, on, onBack, onAbout, { asks = if (asks == Asks.RANK) null else Asks.RANK }, isNarrow)
+            if (!isTyping) Bar(state, on, onBack, onAbout, onNew, { isSetup = true }, isNarrow)
         }
     }
 }

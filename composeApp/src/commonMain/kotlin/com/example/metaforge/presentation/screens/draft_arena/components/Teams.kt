@@ -22,10 +22,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.metaforge.domain.model.DraftPlace.Pick
+import com.example.metaforge.domain.model.DraftPlan
+import com.example.metaforge.domain.model.Party
 import com.example.metaforge.presentation.components.HeroPicture
 import com.example.metaforge.presentation.components.LaneGlyph
 import com.example.metaforge.presentation.components.SideShape
+import com.example.metaforge.presentation.components.Spot
 import com.example.metaforge.presentation.components.pressScale
+import com.example.metaforge.presentation.components.tourSpot
 import com.example.metaforge.presentation.screens.draft_arena.DraftActions
 import com.example.metaforge.presentation.screens.draft_arena.DraftUiState
 import com.example.metaforge.ui.theme.MFColors
@@ -34,28 +38,24 @@ import com.example.metaforge.ui.theme.capped
 
 /** The five cards of a team, from the first player to the last. */
 @Composable
-fun Team(state: DraftUiState.Ready, isAlly: Boolean, on: DraftActions, onLane: () -> Unit, cardMax: Dp, modifier: Modifier) {
-    Column(modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        repeat(5) { Card(Pick(isAlly, it), state, on, onLane, Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = cardMax).fillMaxHeight()) }
+fun Team(state: DraftUiState.Ready, isAlly: Boolean, on: DraftActions, cardMax: Dp, modifier: Modifier) {
+    Column((if (isAlly) modifier else modifier.tourSpot(Spot.ENEMY)).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        repeat(5) { Card(Pick(isAlly, it), state, on, Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = cardMax).fillMaxHeight()) }
     }
 }
 
 @Composable
-private fun Card(place: Pick, state: DraftUiState.Ready, on: DraftActions, onLane: () -> Unit, modifier: Modifier) {
+private fun Card(place: Pick, state: DraftUiState.Ready, on: DraftActions, modifier: Modifier) {
     val isAlly = place.isAlly
     val board = state.board
     val hero = board.heroAt(place)
     val isTarget = place == state.target
     val preview = state.preview?.hero?.takeIf { isTarget }
-    val isOwn = isAlly && place.index == state.plan.seat
+    val isOwn = state.plan.isOwn(place)
     val shape = SideShape(isLeft = isAlly)
-    val who = if (isOwn) "You" else if (isAlly) "Player ${place.index + 1}" else "Enemy ${place.index + 1}"
+    val who = if (isAlly) "Player ${place.index + 1}" else "Enemy ${place.index + 1}"
     val name = preview?.name ?: hero?.name
-    val ground = when {
-        isTarget -> if (isAlly) MFColors.Blue else MFColors.Red
-        place in state.lit -> if (isAlly) MFColors.TeamTurn else MFColors.EnemyTurn
-        else -> if (isAlly) MFColors.Plate else MFColors.RedPlate
-    }
+    val ground = state.colors(isAlly).let { if (isTarget) it.due else if (place in state.lit) it.lit else it.idle }
     val ink = if (place in state.lit) MFColors.OnSide else MFColors.Text
     val picture = preview?.portraitUrl ?: hero?.let { state.heroes[it.id]?.portraitUrl ?: it.imageUrl }
     val what = when {
@@ -65,12 +65,12 @@ private fun Card(place: Pick, state: DraftUiState.Ready, on: DraftActions, onLan
         place in board.passed -> "left out"
         else -> "empty"
     }
-    Box(modifier) {
+    Box(if (isTarget) modifier.tourSpot(Spot.NEXT_PLACE) else modifier) {
         BoxWithConstraints(
             Modifier.fillMaxSize().clip(shape).background(Brush.horizontalGradient(if (isAlly) listOf(ground, ground.copy(alpha = 0.55f)) else listOf(ground.copy(alpha = 0.55f), ground)))
                 .pressScale(pressedScale = 1f) { on.touch(place) }
                 .clearAndSetSemantics {
-                    contentDescription = "${if (isAlly) "Your team" else "Enemy"} ${place.index + 1}: $what${if (isOwn) ", you" else ""}"
+                    contentDescription = "${if (isAlly) "Your team" else "Enemy"} ${place.index + 1}: $what${if (isOwn) ", yours" else ""}"
                     role = Role.Button
                     selected = isTarget
                     onClick { on.touch(place); true }
@@ -92,24 +92,18 @@ private fun Card(place: Pick, state: DraftUiState.Ready, on: DraftActions, onLan
             }
             if (isTarget) Box(Modifier.fillMaxSize().border(3.dp, MFColors.Text, shape))
         }
-        // The own card has the sign of the lane; as long as nobody said which one it is, each of them asks.
-        if (isOwn) Tile(Modifier.align(Alignment.TopEnd).padding(end = 6.dp), "Your lane: ${state.plan.lane?.displayName ?: "any"}, change", onLane) {
-            val lane = state.plan.lane
-            if (lane != null) LaneGlyph(lane, MFColors.GoldOnSide, size = 20.dp) else Text("Lane", style = MFType.strong(12.sp.capped()), color = MFColors.GoldOnSide, maxLines = 1)
-        } else if (isAlly && state.plan.seat == null && !state.isOver) Tile(Modifier.align(Alignment.TopEnd).padding(end = 6.dp), "Player ${place.index + 1} is me", { on.saySeat(place.index) }) {
-            Text("You?", style = MFType.strong(12.sp.capped()), color = MFColors.OnSide, maxLines = 1)
-        }
+        if (isOwn) Own(state.plan, Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 8.dp))
     }
 }
 
-/** A small plate on a card. One can hit it on a square of 48 dp. */
+/** Marks the cards of the player and their friends, with the lane when there is only one. */
 @Composable
-private fun Tile(modifier: Modifier, label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(modifier.size(48.dp).pressScale(onClick = onClick).clearAndSetSemantics {
-        contentDescription = label
-        role = Role.Button
-        onClick { onClick(); true }
-    }, contentAlignment = Alignment.TopCenter) {
-        Box(Modifier.padding(top = 4.dp).size(38.dp, 26.dp).background(MFColors.Shade), contentAlignment = Alignment.Center) { content() }
+private fun Own(plan: DraftPlan, modifier: Modifier) {
+    Row(
+        modifier.background(MFColors.Gold).padding(horizontal = 6.dp, vertical = 2.dp).clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        plan.lanes.singleOrNull()?.takeIf { plan.party == Party.SOLO }?.let { LaneGlyph(it, MFColors.OnTier, size = 15.dp) }
+        Text(if (plan.party == Party.SOLO) "You" else plan.party.label, style = MFType.strong(12.5.sp.capped()), color = MFColors.OnTier, maxLines = 1, softWrap = false)
     }
 }

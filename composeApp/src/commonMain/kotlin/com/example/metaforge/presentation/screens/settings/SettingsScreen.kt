@@ -31,7 +31,7 @@ import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
+fun SettingsScreen(onShowTour: () -> Unit, viewModel: SettingsViewModel = koinViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showsLicences by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState() // Up here, so that the page is where it was after the licences.
@@ -51,6 +51,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = koinViewModel()) {
         ) {
             Part("Look") {
                 Segments(listOf("Dark", "Light"), if (state.isDark) 0 else 1, { viewModel.setDark(it == 0) })
+            }
+            Part("Tour") {
+                Words("A few words about the most important buttons, right where they are.")
+                CommonButton("Show the tour again", { viewModel.showTour(onShowTour) }, Modifier.fillMaxWidth())
             }
             Part("Figures") {
                 Words("Updated ${formatLastFetchedTime(state.updatedAt)}. They are kept here, so MetaForge works without a connection too.")

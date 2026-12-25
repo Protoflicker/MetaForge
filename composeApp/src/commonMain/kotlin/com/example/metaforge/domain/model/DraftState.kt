@@ -72,6 +72,9 @@ data class DraftState(
         }
     }
 
+    /** When a place picks, 1..10. */
+    fun turnOf(place: Pick): Int = waves().flatten().indexOf(place) + 1
+
     /** How far the game is: the last turn somebody entered a pick for. */
     private fun reached(waves: List<List<Pick>>): Int = waves.indexOfLast { wave -> wave.any { heroAt(it) != null } }.coerceAtLeast(0)
 

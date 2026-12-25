@@ -11,7 +11,7 @@ object MFThemeState {
 }
 
 /**
- * Night-blue steel. Blue is the player's own side and the main action, red is the enemy.
+ * Night-blue steel. Blue and red are the two sides of a draft, see [TeamColors]; blue is the main action too.
  * The tier colours are the ones steel takes when it is tempered; they only ever say how
  * strong a hero is.
  */
@@ -37,13 +37,16 @@ object MFColors {
     val Red   get() = pick(0xFFE8505B, 0xFFCF3340)
     /** Red as a text colour on a plate. */
     val RedText get() = pick(0xFFFF7A82, 0xFFB72632)
-    /** The enemy's side while nothing happens there. */
+    /** The red side while nothing happens there. */
     val RedPlate get() = pick(0xFF3A2536, 0xFFE9CDD3)
     val OnSide = Color.White
     /** The band that says whose turn it is: deep enough for small white letters. */
     val OwnTurn   = Color(0xFF1767B8)
     val TeamTurn  = Color(0xFF1D4F7F)
     val EnemyTurn = Color(0xFFB4303D)
+
+    /** The colours of a team on the board. It has the side the player said before the draft. */
+    fun team(isBlue: Boolean) = if (isBlue) TeamColors(Blue, TeamTurn, Plate) else TeamColors(Red, EnemyTurn, RedPlate)
 
     // ── The step that is due ──────────────────────────────────────────────────
     /** The button that confirms, the hero it is about, and the player's own name. */
@@ -89,3 +92,10 @@ object MFColors {
     val Success       get() = Blue
     val Warning       get() = TierSS
 }
+
+/**
+ * @param due the place the next hero goes to
+ * @param lit every other place whose turn it is, and the bar of the bans
+ * @param idle the rest
+ */
+class TeamColors(val due: Color, val lit: Color, val idle: Color)

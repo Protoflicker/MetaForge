@@ -10,7 +10,6 @@ import com.example.metaforge.domain.model.DraftPlace.Ban
 import com.example.metaforge.domain.model.DraftPlace.Pick
 import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.DraftState
-import com.example.metaforge.domain.model.HeroLane
 import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.domain.model.RankTier
 import com.example.metaforge.domain.model.StatsScope
@@ -74,7 +73,7 @@ class DraftViewModel(
         watching?.cancel()
         watching = viewModelScope.launch {
             try {
-                if (!repository.getDraft().first().isStarted) repository.startDraft()
+                repository.getDraft().first().let { if (!it.isStarted) repository.startDraft(it.plan) }
                 val heroes = repository.getDraft().map { it.plan.rank }.distinctUntilChanged().flatMapLatest(::heroes)
                 combine(repository.getDraft(), own, heroes, ::arrange).collect { _uiState.value = it }
             } catch (e: CancellationException) {
@@ -106,18 +105,21 @@ class DraftViewModel(
         if (board.isBanPhase) return board.nextBan()
         val turn = board.turn()
         // The own pick needs thinking, a team-mate's only has to be entered.
-        return turn.firstOrNull { it.isAlly && it.index == plan.seat } ?: turn.firstOrNull()
+        return turn.firstOrNull { plan.isOwn(it) } ?: turn.firstOrNull()
     }
 
     private fun arrange(draft: Draft, own: Own, heroes: Heroes): DraftUiState.Ready {
         val (plan, board) = draft
         val target = target(plan, board, own.chosen)
         val taken = board.taken(target)
-        val lane = plan.lane.takeIf { target is Pick && target.isAlly && target.index == plan.seat }
+        val isOwn = plan.isOwn(target)
+        // What is left of the party's lanes once its other heroes have theirs.
+        val left = heroes.advisor.openLanes((plan.seats - setOfNotNull((target as? Pick)?.index.takeIf { isOwn })).mapNotNull { board.allySlots[it] }, plan.lanes).toSet()
+        val lanes = if (isOwn) left else emptySet()
         val best = when {
             target == null -> emptyList()
             target is Ban -> heroes.advisor.bans(board, target)
-            target is Pick && target.isAlly -> heroes.advisor.picks(board, target, lane)
+            target is Pick && target.isAlly -> heroes.advisor.picks(board, target, lanes, kept = if (isOwn) emptySet() else left)
             else -> heroes.advisor.expected(board, target as Pick)
         }
         return DraftUiState.Ready(
@@ -133,7 +135,7 @@ class DraftViewModel(
             },
             starred = if (target?.isAlly == true) best.take(STARS).map { it.id }.toSet() else emptySet(),
             preview = target?.let { place ->
-                own.preview?.takeIf { it !in taken && it != board.heroAt(place)?.id }?.let(heroes.byId::get)?.let { heroes.advisor.about(it, board, place, lane) }
+                own.preview?.takeIf { it !in taken && it != board.heroAt(place)?.id }?.let(heroes.byId::get)?.let { heroes.advisor.about(it, board, place, lanes) }
             },
             query = own.query,
             taken = taken,
@@ -160,16 +162,8 @@ class DraftViewModel(
     /** Lets go of the hero, then of the place that was pointed at. */
     override fun letGo() = own.update { if (it.preview != null) it.copy(preview = null) else it.copy(chosen = null) }
 
-    override fun sayFirst(isAlly: Boolean) = changePlan { it.copy(isFirstPick = isAlly) }
-
-    /** The player's own card, 0..4, or null for none of them. */
-    override fun saySeat(seat: Int?) = changePlan { it.copy(seat = seat) }
-
-    override fun sayLane(lane: HeroLane?) = changePlan { it.copy(lane = lane) }
-
-    override fun sayRank(rank: String) = changePlan { it.withRank(rank) }
-
-    private fun changePlan(change: (DraftPlan) -> DraftPlan) {
+    /** Something was said wrong on the page before the draft. The board stays. */
+    override fun changePlan(change: (DraftPlan) -> DraftPlan) {
         viewModelScope.launch { repository.changePlan(change) }
     }
 
@@ -218,11 +212,6 @@ class DraftViewModel(
                 null -> Unit
             }
         }
-    }
-
-    override fun startNew() {
-        own.value = Own()
-        viewModelScope.launch { repository.startDraft() }
     }
 
     private suspend fun quietly(step: suspend () -> Unit) {

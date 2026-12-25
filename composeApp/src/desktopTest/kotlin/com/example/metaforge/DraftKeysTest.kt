@@ -48,7 +48,7 @@ class DraftKeysTest {
         override fun getDraft(): Flow<Draft> = draft
         override fun getAllHeroes(): Flow<List<Hero>> = flowOf(emptyList())
         override suspend fun syncHeroes() {}
-        override suspend fun startDraft() { draft.value = Draft(draft.value.plan.again(), isStarted = true).following() }
+        override suspend fun startDraft(plan: DraftPlan) { draft.value = Draft(plan, isStarted = true).following() }
         override suspend fun changePlan(change: (DraftPlan) -> DraftPlan) { draft.value = draft.value.let { it.copy(plan = change(it.plan)) }.following() }
         override suspend fun step(change: (DraftState) -> DraftState) {
             before += draft.value
@@ -62,6 +62,8 @@ class DraftKeysTest {
     private val names = listOf("Fanny", "Khufra", "Bruno", "Kagura", "Terizla", "Karrie", "Miya", "Layla", "Estes", "Ling", "Xavier", "Yve", "Zhask")
     private val lanes = listOf("Jungle", "Roam", "Gold Lane", "Mid Lane", "Exp Lane", "Gold Lane", "Gold Lane", "Gold Lane", "Roam", "Jungle", "Mid Lane", "Mid Lane", "Mid Lane")
 
+    private var asked = 0
+
     private fun openDraft() {
         val heroes = names.mapIndexed { i, name ->
             val counters = if (name == "Fanny") """{"heroid":2,"heroname":"Khufra"}""" else ""
@@ -73,7 +75,7 @@ class DraftKeysTest {
         )
         val viewModel = DraftViewModel(MemoryDrafts(), service)
         rule.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides remember { Running() }) { MetaForgeTheme(isDark = true) { DraftScreen(onNavigateBack = {}, onNavigateToHeroInfo = {}, viewModel = viewModel) } }
+            CompositionLocalProvider(LocalLifecycleOwner provides remember { Running() }) { MetaForgeTheme(isDark = true) { DraftScreen(onNavigateBack = {}, onNavigateToHeroInfo = {}, onNewDraft = { asked++ }, viewModel = viewModel) } }
         }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("First Ban Phase").fetchSemanticsNodes().isNotEmpty() }
     }

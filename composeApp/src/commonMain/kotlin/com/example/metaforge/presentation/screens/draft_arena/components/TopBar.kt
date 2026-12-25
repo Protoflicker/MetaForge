@@ -30,7 +30,9 @@ import com.example.metaforge.presentation.components.Look
 import com.example.metaforge.presentation.components.SideShape
 import com.example.metaforge.presentation.components.SignIcon
 import com.example.metaforge.presentation.components.Signs
+import com.example.metaforge.presentation.components.Spot
 import com.example.metaforge.presentation.components.pressScale
+import com.example.metaforge.presentation.components.tourSpot
 import com.example.metaforge.presentation.screens.draft_arena.DraftActions
 import com.example.metaforge.presentation.screens.draft_arena.DraftUiState
 import com.example.metaforge.ui.theme.MFColors
@@ -44,19 +46,20 @@ fun TopBar(state: DraftUiState.Ready, on: DraftActions, isNarrow: Boolean) {
         val count = state.board.banCountPerSide
         val cell = if (isNarrow) minOf(48.dp, (maxWidth - 26.dp) / 10) else (maxWidth * 0.055f).coerceIn(35.dp, 62.dp)
         val high = cell.coerceAtLeast(48.dp)
-        val first: @Composable (Boolean) -> Unit = { First(state, it, on) }
+        val word = if (isNarrow || maxWidth < 1000.dp) 68.dp else 92.dp
+        val name: @Composable (Boolean) -> Unit = { TeamName(state, it, word) }
         if (isNarrow) Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                first(true)
-                Phase(state, this@BoxWithConstraints.maxWidth - 96.dp, Modifier.weight(1f))
-                first(false)
+                Spacer(Modifier.width(8.dp)); name(true)
+                Phase(state, this@BoxWithConstraints.maxWidth - 164.dp, Modifier.weight(1f))
+                name(false); Spacer(Modifier.width(8.dp))
             }
             Row { Bans(state, true, count, cell, high, on); Spacer(Modifier.weight(1f)); Bans(state, false, count, cell, high, on) }
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Bans(state, true, count, cell, high, on)
-            first(true)
-            Phase(state, this@BoxWithConstraints.maxWidth - (cell * count + 16.dp + 48.dp) * 2, Modifier.weight(1f))
-            first(false)
+            Spacer(Modifier.width(8.dp)); name(true)
+            Phase(state, this@BoxWithConstraints.maxWidth - (cell * count + 26.dp + word) * 2, Modifier.weight(1f))
+            name(false); Spacer(Modifier.width(8.dp))
             Bans(state, false, count, cell, high, on)
         }
     }
@@ -71,23 +74,12 @@ private fun Phase(state: DraftUiState.Ready, room: Dp, modifier: Modifier) {
     }
 }
 
-/** "1st" stands at the team that picks first. Until somebody has picked, a tap on the other one changes that. */
+/** Which team this is and when it picks. */
 @Composable
-private fun First(state: DraftUiState.Ready, isAlly: Boolean, on: DraftActions) {
-    val isFirst = state.plan.isFirstPick == isAlly
-    val isOpen = state.board.picked.isEmpty()
-    val team = if (isAlly) "Your team" else "The enemy"
-    Box(
-        Modifier.size(48.dp).pressScale(enabled = isOpen && !isFirst) { on.sayFirst(isAlly) }.clearAndSetSemantics {
-            contentDescription = if (isFirst) "$team picks first" else if (isOpen) "$team picks second, change" else "$team picks second"
-            if (isOpen && !isFirst) { role = Role.Button; onClick { on.sayFirst(isAlly); true } }
-        },
-        contentAlignment = Alignment.Center
-    ) {
-        if (isFirst || isOpen) Box(
-            Modifier.size(38.dp, 28.dp).then(if (isFirst) Modifier.background(if (isAlly) MFColors.OwnTurn else MFColors.EnemyTurn) else Modifier.border(1.5.dp, MFColors.Edge)),
-            contentAlignment = Alignment.Center
-        ) { Text(if (isFirst) "1st" else "2nd", style = MFType.strong(14.sp.capped()), color = if (isFirst) MFColors.OnSide else MFColors.Dim, maxLines = 1) }
+private fun TeamName(state: DraftUiState.Ready, isAlly: Boolean, room: Dp) {
+    Column(Modifier.width(room).semantics(mergeDescendants = true) { }, horizontalAlignment = if (isAlly) Alignment.Start else Alignment.End) {
+        FittingText(if (isAlly) "Your team" else "Enemy", MFType.strong(15.sp.capped()), room)
+        FittingText(if (state.plan.isFirstPick == isAlly) "1st pick" else "2nd pick", MFType.text(13.5.sp.capped()), room, color = MFColors.Dim)
     }
 }
 
@@ -95,7 +87,7 @@ private fun First(state: DraftUiState.Ready, isAlly: Boolean, on: DraftActions) 
 @Composable
 private fun Bans(state: DraftUiState.Ready, isAlly: Boolean, count: Int, cell: Dp, high: Dp, on: DraftActions) {
     Row(
-        Modifier.clip(SideShape(isLeft = isAlly)).background(if (isAlly) MFColors.TeamTurn else MFColors.EnemyTurn)
+        Modifier.clip(SideShape(isLeft = isAlly)).background(state.colors(isAlly).lit)
             .padding(start = if (isAlly) 2.dp else 10.dp, end = if (isAlly) 10.dp else 2.dp)
     ) {
         val places = List(count) { Ban(isAlly, it) }
@@ -111,7 +103,7 @@ private fun BanCell(place: Ban, state: DraftUiState.Ready, modifier: Modifier, c
     val picture = preview?.portraitUrl ?: hero?.let { state.heroes[it.id]?.portraitUrl ?: it.imageUrl }
     val name = preview?.name ?: hero?.name
     Box(
-        modifier.pressScale(onClick = onTouch).clearAndSetSemantics {
+        (if (isTarget) modifier.tourSpot(Spot.NEXT_PLACE) else modifier).pressScale(onClick = onTouch).clearAndSetSemantics {
             contentDescription = "${if (place.isAlly) "Your" else "Enemy"} ban ${place.index + 1}: ${name ?: if (isTarget) "next" else "empty"}${if (preview != null) ", not confirmed" else ""}"
             role = Role.Button
             selected = isTarget

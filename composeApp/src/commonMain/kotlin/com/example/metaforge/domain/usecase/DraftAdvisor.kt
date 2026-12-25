@@ -49,12 +49,12 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
     }
 
     /** The one thing to say about a hero before it goes to [place]. */
-    fun about(hero: HeroMetaEntry, state: DraftState, place: DraftPlace, lane: HeroLane?): Suggestion {
+    fun about(hero: HeroMetaEntry, state: DraftState, place: DraftPlace, lanes: Set<HeroLane> = emptySet()): Suggestion {
         if (place is DraftPlace.Ban) return Suggestion(hero, if (hero.isRated) banReason(hero) else "No figures for this hero yet")
         // The enemy's heroes are looked at the same way, from the other side.
         val board = state.clear(place)
         val view = if (place.isAlly) View(board.allySlots.filterNotNull(), board.enemySlots.filterNotNull()) else View(board.enemySlots.filterNotNull(), board.allySlots.filterNotNull())
-        return judge(hero, view, setOfNotNull(lane.takeIf { place.isAlly }), place.isAlly).second
+        return judge(hero, view, if (place.isAlly) lanes else emptySet(), place.isAlly).second
     }
 
     private fun banReason(hero: HeroMetaEntry): String {
@@ -72,15 +72,16 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
     /**
      * Free heroes for a place of the own team, the best first.
      *
-     * @param lane the lane to choose for; when null, every lane the team has nobody for
+     * @param lanes the lanes to choose for; without any, all the team has nobody for
+     * @param kept lanes the player and their friends will take, so that a team-mate need not fill them
      */
-    fun picks(state: DraftState, place: DraftPlace.Pick, lane: HeroLane?): List<HeroMetaEntry> {
-        val lanes = setOfNotNull(lane)
+    fun picks(state: DraftState, place: DraftPlace.Pick, lanes: Set<HeroLane> = emptySet(), kept: Set<HeroLane> = emptySet()): List<HeroMetaEntry> {
         val board = state.clear(place)
         val taken = board.taken()
         val allies = board.allySlots.filterNotNull()
         val enemies = board.enemySlots.filterNotNull()
-        val wanted = lanes.ifEmpty { openLanes(allies).toSet() }
+        val open = openLanes(allies)
+        val wanted = lanes.ifEmpty { (open - kept).ifEmpty { open }.toSet() }
         val view = View(allies, enemies)
 
         val free = heroes.filter { it.id !in taken }
@@ -130,15 +131,15 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
     private fun missingClasses(heroes: List<Hero>): List<String> =
         if (heroes.size < 2) emptyList() else listOf("Tank", "Mage").filter { role -> heroes.none { role in it.role } }
 
-    /** The lanes nobody is left for when every hero takes one it is played in. */
-    private fun openLanes(heroes: List<Hero>): List<HeroLane> {
+    /** The lanes out of [lanes] nobody is left for when every hero takes one it is played in. */
+    fun openLanes(heroes: List<Hero>, lanes: Collection<HeroLane> = HeroLane.OnMap): List<HeroLane> {
         val taken = mutableMapOf<HeroLane, Hero>()
         // A hero may send another one to its second lane.
         fun place(hero: Hero, tried: MutableSet<HeroLane>): Boolean = hero.lanes.any { lane ->
-            tried.add(lane) && (taken[lane].let { it == null || place(it, tried) }).also { if (it) taken[lane] = hero }
+            lane in lanes && tried.add(lane) && (taken[lane].let { it == null || place(it, tried) }).also { if (it) taken[lane] = hero }
         }
         heroes.forEach { place(it, mutableSetOf()) }
-        return HeroLane.OnMap.filter { it !in taken }
+        return lanes.filter { it !in taken }
     }
 
     // ── How it ended ──────────────────────────────────────────────────────────

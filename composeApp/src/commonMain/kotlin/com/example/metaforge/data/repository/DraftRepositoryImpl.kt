@@ -10,6 +10,7 @@ import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.DraftState
 import com.example.metaforge.domain.model.Hero
 import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.Party
 import com.example.metaforge.domain.model.RankTier
 import com.example.metaforge.domain.model.StatsScope
 import com.example.metaforge.domain.repository.Draft
@@ -39,8 +40,8 @@ class DraftRepositoryImpl(
     private val snapshot: HeroSnapshotSource
 ) : DraftRepository {
 
-    /** The board before a step, and the plan if the step changed it or another draft began. */
-    private data class Before(val state: DraftState, val seat: Int? = null, val isFirstPick: Boolean? = null)
+    /** The board before a step, and its plan if another draft began then. */
+    private data class Before(val state: DraftState, val plan: DraftPlan? = null)
 
     /** The draft in progress. Phones close this app while the game is running, so every step is saved. */
     private data class Running(
@@ -64,11 +65,10 @@ class DraftRepositoryImpl(
     override fun getAllHeroes(): Flow<List<Hero>> =
         database.getAllHeroesFlow().map { list -> list.ifEmpty { snapshot.load().heroes.map { it.toHero() } } }
 
-    override suspend fun startDraft() = change { old ->
-        val plan = if (old.isStarted) old.plan.again() else firstPlan()
+    override suspend fun startDraft(plan: DraftPlan) = change { old ->
         // A finished draft is done with. One that is still running can be had back.
         val history = if (old.state.isEmpty || old.state.isComplete) emptyList()
-        else old.history + Before(old.state, old.plan.seat, old.plan.isFirstPick)
+        else old.history + Before(old.state, old.plan)
         Running(plan, DraftState().following(plan), history, isStarted = true)
     }
 
@@ -85,7 +85,7 @@ class DraftRepositoryImpl(
     override suspend fun undo() = change { old ->
         val before = old.history.lastOrNull() ?: return@change old
         // Only the start of another draft changed the plan.
-        val plan = if (before.isFirstPick == null) old.plan else old.plan.copy(seat = before.seat, isFirstPick = before.isFirstPick)
+        val plan = before.plan ?: old.plan
         old.copy(plan = plan, state = before.state.following(plan), history = old.history.dropLast(1))
     }
 
@@ -148,6 +148,7 @@ class DraftRepositoryImpl(
 
     private suspend fun restore() {
         if (restored) return
+        bestEffort { running.value = Running(firstPlan()) }
         bestEffort {
             prefs?.getLastDraft()?.first()?.let { running.value = json.decodeFromString(SavedDraft.serializer(), it).toRunning() }
         }
@@ -158,8 +159,8 @@ class DraftRepositoryImpl(
         val onBoard = state.picked + (state.allyBans + state.enemyBans).filterNotNull()
         val earlier = history.flatMap { it.state.picked + (it.state.allyBans + it.state.enemyBans).filterNotNull() }.distinctBy { it.id } - onBoard.toSet()
         return SavedDraft(
-            rank = plan.rank, picks = listOfNotNull(plan.seat?.plus(1)), isFirstPick = plan.isFirstPick,
-            lanes = listOfNotNull(plan.lane?.name), banCount = plan.banCount, bansClosed = state.bansClosed,
+            rank = plan.rank, party = plan.party.size, picks = plan.seats.map { it + 1 }, isFirstPick = plan.isFirstPick,
+            lanes = plan.lanes.map { it.name }, banCount = plan.banCount, bansClosed = state.bansClosed,
             ally = state.allySlots.map { it?.saved() }, enemy = state.enemySlots.map { it?.saved() },
             allyBans = state.allyBans.map { it?.saved() }, enemyBans = state.enemyBans.map { it?.saved() },
             passed = state.passed.map { it.number() },
@@ -168,19 +169,14 @@ class DraftRepositoryImpl(
                 val old = before.state
                 SavedStep(
                     picks = (old.allySlots + old.enemySlots).map { it?.id ?: 0 }, bans = (old.allyBans + old.enemyBans).map { it?.id ?: 0 },
-                    bansClosed = old.bansClosed, passed = old.passed.map { it.number() }, own = before.seat?.let { listOf(it + 1) }, isFirstPick = before.isFirstPick
+                    bansClosed = old.bansClosed, passed = old.passed.map { it.number() }, plan = before.plan?.saved()
                 )
             }
         )
     }
 
     private fun SavedDraft.toRunning(): Running {
-        val plan = DraftPlan(
-            // Before version 1.3 friends could have several places and lanes. The player's own is the only one, or nobody knows which.
-            rank = rank, seat = picks.singleOrNull()?.let { it - 1 }?.takeIf { it in 0..4 }, isFirstPick = isFirstPick,
-            lane = lanes.singleOrNull()?.let { name -> HeroLane.entries.firstOrNull { it.name == name } },
-            banCount = banCount
-        )
+        val plan = SavedPlan(rank, party ?: partySize ?: 1, picks, isFirstPick, lanes).toPlan()
         // Version 1.2 had one row for both teams and cut it after the fifth, also in ranks with fewer bans per team.
         val isOneRow = partySize != null && allyBans.drop(banCount).any { it != null }
         val (own, theirs) = if (isOneRow) (allyBans + enemyBans).filterNotNull().let { it.take(banCount) to it.drop(banCount) } else allyBans to enemyBans
@@ -200,7 +196,8 @@ class DraftRepositoryImpl(
                     allySlots = slots.take(5), enemySlots = slots.drop(5), allyBans = row.take(cut).filled(), enemyBans = row.drop(cut).filled(),
                     bansClosed = step.bansClosed, passed = step.passed.map(::place).toSet()
                 ).following(plan),
-                step.own?.singleOrNull()?.let { it - 1 }, step.isFirstPick
+                // Version 1.3 kept only what it changed.
+                step.plan?.toPlan() ?: step.isFirstPick?.let { plan.copy(party = Party.SOLO, seats = step.own.orEmpty().map { seat -> seat - 1 }.toSet(), isFirstPick = it) }
             )
         }
         return Running(plan, state, history, isStarted = true)
@@ -213,13 +210,16 @@ class DraftRepositoryImpl(
     private fun List<SavedHero?>.five(): List<Hero?> = map { it?.toHero() }.filled()
     private fun List<Hero?>.filled(): List<Hero?> = List(5) { getOrNull(it) }
 
+    private fun DraftPlan.saved() = SavedPlan(rank, party.size, seats.map { it + 1 }, isFirstPick, lanes.map { it.name })
+
     private fun Hero.saved() = SavedHero(id, name, lanes.map { it.name }, role, imageUrl, specialty)
 
     @Serializable
     private data class SavedDraft(
         val rank: String, val picks: List<Int>, val isFirstPick: Boolean, val lanes: List<String>, val banCount: Int,
-        /** Only versions up to 1.2 wrote it. */
+        /** Only versions up to 1.2 wrote it, and that is how to tell them. */
         val partySize: Int? = null,
+        val party: Int? = null,
         val bansClosed: Boolean = false,
         val ally: List<SavedHero?>, val enemy: List<SavedHero?>, val allyBans: List<SavedHero?>, val enemyBans: List<SavedHero?>,
         val passed: List<Int> = emptyList(),
@@ -232,8 +232,22 @@ class DraftRepositoryImpl(
     @Serializable
     private data class SavedStep(
         val picks: List<Int>, val bans: List<Int> = emptyList(), val bansClosed: Boolean = false, val passed: List<Int> = emptyList(),
+        val plan: SavedPlan? = null,
+        /** Both only from version 1.3. */
         val own: List<Int>? = null, val isFirstPick: Boolean? = null
     )
+
+    @Serializable
+    private data class SavedPlan(val rank: String, val party: Int, val picks: List<Int>, val isFirstPick: Boolean, val lanes: List<String>) {
+        fun toPlan(): DraftPlan {
+            val start = DraftPlan(rank, isFirstPick = isFirstPick).withParty(Party.of(party))
+            if (start.party == Party.SQUAD) return start
+            return start.copy(
+                seats = picks.map { it - 1 }.filter { it in 0..4 }.take(start.party.size).toSet(),
+                lanes = lanes.mapNotNull { name -> HeroLane.entries.firstOrNull { it.name == name } }.take(start.party.size).toSet()
+            )
+        }
+    }
 
     @Serializable
     private data class SavedHero(val id: Int, val name: String, val lanes: List<String>, val role: String = "", val picture: String = "", val specialty: String = "") {

@@ -24,6 +24,7 @@ import com.example.metaforge.presentation.theme.MetaForgeTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +48,7 @@ class DraftScreenTest {
         override fun getDraft(): Flow<Draft> = draft
         override fun getAllHeroes(): Flow<List<Hero>> = flowOf(emptyList())
         override suspend fun syncHeroes() {}
-        override suspend fun startDraft() { draft.value = Draft(draft.value.plan.again(), isStarted = true).following() }
+        override suspend fun startDraft(plan: DraftPlan) { draft.value = Draft(plan, isStarted = true).following() }
         override suspend fun changePlan(change: (DraftPlan) -> DraftPlan) { draft.value = draft.value.let { it.copy(plan = change(it.plan)) }.following() }
         override suspend fun step(change: (DraftState) -> DraftState) {
             before += draft.value
@@ -61,6 +62,9 @@ class DraftScreenTest {
     private val names = listOf("Fanny", "Khufra", "Bruno", "Kagura", "Terizla", "Karrie", "Miya", "Layla", "Estes", "Ling", "Xavier", "Yve", "Zhask")
     private val lanes = listOf("Jungle", "Roam", "Gold Lane", "Mid Lane", "Exp Lane", "Gold Lane", "Gold Lane", "Gold Lane", "Roam", "Jungle", "Mid Lane", "Mid Lane", "Mid Lane")
 
+    /** How often the way to a new draft was taken. */
+    private var asked = 0
+
     private fun openDraft() {
         val heroes = names.mapIndexed { i, name ->
             val counters = if (name == "Fanny") """{"heroid":2,"heroname":"Khufra"}""" else ""
@@ -72,7 +76,7 @@ class DraftScreenTest {
         )
         val viewModel = DraftViewModel(MemoryDrafts(), service)
         rule.setContent {
-            MetaForgeTheme(isDark = true) { DraftScreen(onNavigateBack = {}, onNavigateToHeroInfo = {}, viewModel = viewModel) }
+            MetaForgeTheme(isDark = true) { DraftScreen(onNavigateBack = {}, onNavigateToHeroInfo = {}, onNewDraft = { asked++ }, viewModel = viewModel) }
         }
         rule.waitUntil(5_000) { rule.onAllNodesWithText("First Ban Phase").fetchSemanticsNodes().isNotEmpty() }
     }
@@ -143,26 +147,48 @@ class DraftScreenTest {
     @Test
     fun the_answer_to_the_enemy_says_why() {
         openDraft()
-        press("The enemy picks second, change")
+        press("Setup: Mythic, Solo, Blue, change")
+        button("Red")
+        button("Back to the draft")
         button("To picks")
         enter("Fanny")
         press("Khufra, recommended")
         rule.onNodeWithText("Strong against Fanny").assertIsDisplayed()
     }
 
-    // ─── The own card ────────────────────────────────────────────────────────
+    // ─── The setup ───────────────────────────────────────────────────────────
 
     @Test
-    fun the_own_card_is_said_with_one_tap_and_has_a_lane() {
+    fun the_setup_can_be_corrected_during_the_draft() {
         openDraft()
-        press("Player 2 is me")
-        isThere("Your team 2: empty, you")
-        press("Your lane: any, change")
-        rule.onAllNodesWithText("Roam")[1].performClick()
-        isThere("Your lane: Roam, change")
-        press("Your lane: Roam, change")
-        button("This card is not me")
-        isThere("Your team 2: empty")
+        enter("Fanny", "Ban")
+        press("Setup: Mythic, Solo, Blue, change")
+        listOf("Rank", "Playing as", "Your team", "Your pick", "Your lane").forEach { rule.onNodeWithText(it).assertExists() }
+        button("Epic")
+        button("Red")
+        press("Player 2, picks 3rd of 10")
+        button("Roam")
+        button("Back to the draft")
+        isThere("Setup: Epic, Solo, Red, pick 2, Roam, change")
+        isThere("Your team 2: empty, yours")
+        isThere("Your ban 1: Fanny")
+        rule.onNodeWithText("Enemy ban 1 of 3").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Your ban 4: empty").assertDoesNotExist()
+        rule.onNodeWithText("2nd pick").assertIsDisplayed()
+    }
+
+    @Test
+    fun friends_have_as_many_places_as_they_are() {
+        openDraft()
+        press("Setup: Mythic, Solo, Blue, change")
+        button("Duo")
+        press("Player 1, picks 1st of 10")
+        rule.onNodeWithText("1 of 2").assertExists()
+        press("Player 3, picks 5th of 10")
+        button("Back to the draft")
+        isThere("Setup: Mythic, Duo, Blue, picks 1 and 3, change")
+        isThere("Your team 1: empty, yours")
+        isThere("Your team 3: empty, yours")
     }
 
     // ─── In any order ────────────────────────────────────────────────────────
@@ -198,19 +224,6 @@ class DraftScreenTest {
         isThere("Your ban 1: Kagura, not confirmed")
     }
 
-    // ─── The rank ────────────────────────────────────────────────────────────
-
-    @Test
-    fun the_rank_changes_without_losing_the_bans() {
-        openDraft()
-        enter("Fanny", "Ban")
-        press("Rank: Mythic, change")
-        button("Epic")
-        isThere("Your ban 1: Fanny")
-        rule.onNodeWithText("Enemy ban 1 of 3").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Your ban 4: empty").assertDoesNotExist()
-    }
-
     // ─── The end ─────────────────────────────────────────────────────────────
 
     @Test
@@ -220,6 +233,6 @@ class DraftScreenTest {
         names.take(10).forEach { enter(it) }
         rule.onNodeWithText("Your heroes").assertExists()
         button("New draft")
-        isThere("Your ban 1: next")
+        assertEquals(1, asked)
     }
 }

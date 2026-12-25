@@ -10,6 +10,8 @@ import com.example.metaforge.domain.model.HeroMetaEntry
 import com.example.metaforge.domain.usecase.Better
 import com.example.metaforge.domain.usecase.DraftResult
 import com.example.metaforge.domain.usecase.Suggestion
+import com.example.metaforge.ui.theme.MFColors
+import com.example.metaforge.ui.theme.TeamColors
 
 /** The tabs above the heroes. All but the first are the ones of the game, in its order. */
 enum class HeroTab(val label: String, val lane: HeroLane? = null) {
@@ -54,6 +56,8 @@ sealed interface DraftUiState {
             is Pick -> board.turn().let { if (target in it) it.toSet() else setOf(target) }
         }
 
+        fun colors(isAlly: Boolean): TeamColors = MFColors.team(isBlue = plan.isFirstPick == isAlly)
+
         /** The words the game has at the top. */
         val phase: String get() = when (target) {
             is Ban -> if (board.isSecondRound(target)) "Second Ban Phase" else "First Ban Phase"
@@ -71,7 +75,7 @@ sealed interface DraftUiState {
             is Ban -> "${if (target.isAlly) "Your" else "Enemy"} ban ${target.index + 1} of ${board.banCountPerSide}"
             is Pick -> when {
                 !target.isAlly -> "Enemy ${target.index + 1}"
-                target.index == plan.seat -> "Your pick"
+                plan.isOwn(target) -> "Your pick"
                 else -> "Player ${target.index + 1}"
             }
             null -> ""

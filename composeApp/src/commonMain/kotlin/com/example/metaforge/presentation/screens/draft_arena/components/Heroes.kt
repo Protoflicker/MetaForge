@@ -37,8 +37,10 @@ import com.example.metaforge.presentation.components.Look
 import com.example.metaforge.presentation.components.SearchField
 import com.example.metaforge.presentation.components.SignIcon
 import com.example.metaforge.presentation.components.Signs
+import com.example.metaforge.presentation.components.Spot
 import com.example.metaforge.presentation.components.Tool
 import com.example.metaforge.presentation.components.pressScale
+import com.example.metaforge.presentation.components.tourSpot
 import com.example.metaforge.presentation.screens.draft_arena.DraftUiState
 import com.example.metaforge.presentation.screens.draft_arena.HeroTab
 import com.example.metaforge.ui.theme.MFColors
@@ -86,7 +88,7 @@ fun HeroGrid(state: DraftUiState.Ready, onHero: (HeroMetaEntry) -> Unit, onColum
     val grid = rememberLazyGridState()
     val preview = state.preview?.hero?.id
     // Otherwise the grid would hold on to the hero it had at its top, wherever that one is now.
-    LaunchedEffect(state.target, state.tab, state.query, state.plan.lane, state.plan.rank) { grid.requestScrollToItem(0) }
+    LaunchedEffect(state.target, state.tab, state.query, state.plan.lanes, state.plan.rank) { grid.requestScrollToItem(0) }
     BoxWithConstraints(modifier) {
         val columns = (maxWidth / (maxWidth / 7).coerceIn(52.dp, 104.dp)).roundToInt().coerceAtLeast(3)
         SideEffect { onColumns(columns) }
@@ -104,16 +106,16 @@ fun HeroGrid(state: DraftUiState.Ready, onHero: (HeroMetaEntry) -> Unit, onColum
         val face = (maxWidth / columns - 10.dp).coerceAtMost(88.dp)
         LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize(), grid, contentPadding = PaddingValues(top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items(state.listed, key = { it.id }, contentType = { "hero" }) { hero ->
-                Face(hero, face, isChosen = hero.id == preview, isOut = hero.id in state.taken, isStarred = hero.id in state.starred) { onHero(hero) }
+                Face(hero, face, if (hero == state.listed.first()) Modifier.tourSpot(Spot.FIRST_HERO) else Modifier, isChosen = hero.id == preview, isOut = hero.id in state.taken, isStarred = hero.id in state.starred) { onHero(hero) }
             }
         }
     }
 }
 
 @Composable
-private fun Face(hero: HeroMetaEntry, size: Dp, isChosen: Boolean, isOut: Boolean, isStarred: Boolean, onClick: () -> Unit) {
+private fun Face(hero: HeroMetaEntry, size: Dp, modifier: Modifier, isChosen: Boolean, isOut: Boolean, isStarred: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.pressScale(enabled = !isOut, onClick = onClick).clearAndSetSemantics {
+        modifier.pressScale(enabled = !isOut, onClick = onClick).clearAndSetSemantics {
             contentDescription = hero.name + (if (isOut) ", taken" else "") + if (isStarred) ", recommended" else ""
             role = Role.Button
             selected = isChosen

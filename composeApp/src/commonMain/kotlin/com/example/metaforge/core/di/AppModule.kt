@@ -9,6 +9,7 @@ import com.example.metaforge.data.local.HeroSnapshotSource
 import com.example.metaforge.data.local.MetaForgeDatabaseWrapper
 import com.example.metaforge.data.local.datastore.DraftPreferences
 import com.example.metaforge.data.local.datastore.ThemePreferences
+import com.example.metaforge.data.local.datastore.TourPreferences
 import com.example.metaforge.data.local.datastore.UserPreferences
 import com.example.metaforge.data.remote.HeroMetaFetcher
 import com.example.metaforge.data.remote.api.MLBBApiService
@@ -19,6 +20,7 @@ import com.example.metaforge.domain.repository.DraftRepository
 import com.example.metaforge.domain.repository.HeroStatsRepository
 import com.example.metaforge.presentation.screens.counterpick.CounterPickViewModel
 import com.example.metaforge.presentation.screens.draft_arena.DraftViewModel
+import com.example.metaforge.presentation.screens.draft_setup.DraftSetupViewModel
 import com.example.metaforge.presentation.screens.hero_encyclopedia.TierListViewModel
 import com.example.metaforge.presentation.screens.heroselect.HeroInfoViewModel
 import com.example.metaforge.presentation.screens.home.HomeViewModel
@@ -44,6 +46,7 @@ val appModule = module {
     single { UserPreferences(get<DataStore<Preferences>>()) }
     single { DraftPreferences(get<DataStore<Preferences>>()) }
     single { ThemePreferences(get<DataStore<Preferences>>()) }
+    single { TourPreferences(get<DataStore<Preferences>>()) }
 
     // The figures that came with the app, for a first start without a connection
     single { HeroSnapshotSource { Res.readBytes("files/heroes.json").decodeToString() } }
@@ -84,11 +87,12 @@ val appModule = module {
 
     // ViewModels
     factory { HomeViewModel(get(), get(), get(), get()) }
+    factory { DraftSetupViewModel(get<DraftRepository>()) }
     factory { DraftViewModel(get<DraftRepository>(), get<HeroMetaService>()) }
     factory { CounterPickViewModel(get<DraftRepository>()) }
     factory { TierListViewModel(get<HeroMetaService>(), get()) }
     factory { HeroInfoViewModel(get<HeroMetaService>(), get(), get(), get()) }
-    factory { SettingsViewModel(get(), get(), get(), get()) }
+    factory { SettingsViewModel(get(), get(), get(), get(), get()) }
 }
 
 fun initKoin(platformModules: List<Module>, appDeclaration: KoinAppDeclaration = {}) {

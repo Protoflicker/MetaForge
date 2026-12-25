@@ -9,6 +9,7 @@ import com.example.metaforge.domain.model.DraftPlace.Pick
 import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.Hero
 import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.Party
 import com.example.metaforge.domain.model.RankTier
 import com.example.metaforge.domain.model.StatsScope
 import com.example.metaforge.draftRepository
@@ -47,18 +48,20 @@ class DraftStorageTest {
 
     // ─── The draft in progress ───────────────────────────────────────────────
 
+    private val epic = DraftPlan("Epic", Party.DUO, isFirstPick = false, seats = setOf(3, 1), lanes = setOf(HeroLane.JUNGLE, HeroLane.ROAM))
+
     @Test
     fun `a draft survives closing the app with everything that can be taken back`() = runTest {
         open().apply {
-            startDraft()
-            changePlan { DraftPlan("Epic", seat = 3, isFirstPick = false, lane = HeroLane.JUNGLE) }
+            startDraft(epic)
             put(Ban(false, 1), miya)
             step { it.copy(bansClosed = true) }
             step { it.pass(listOf(Pick(false, 0))) }
             put(Pick(true, 1), ling)
         }
         val before = open().now()
-        assertEquals(DraftPlan("Epic", 3, false, HeroLane.JUNGLE, 3), before.plan)
+        assertEquals(epic, before.plan)
+        assertEquals(listOf(3, 1), before.plan.seats.toList(), "the older one goes first when another is said")
         assertEquals(ling, before.state.allySlots[1])
         assertEquals(listOf(null, miya, null, null, null), before.state.enemyBans, "bans keep their place")
         assertEquals(setOf(Pick(false, 0)), before.state.passed)
@@ -74,40 +77,29 @@ class DraftStorageTest {
     }
 
     @Test
-    fun `a new draft keeps rank and lane and asks for the place again`() = runTest {
-        val repository = open().apply {
-            startDraft()
-            changePlan { DraftPlan("Legend", seat = 2, isFirstPick = false, lane = HeroLane.MID_LANE) }
-            startDraft()
-        }
-        assertEquals(DraftPlan("Legend", lane = HeroLane.MID_LANE), repository.now().plan)
-        assertEquals(4, repository.now().state.banCountPerSide)
-        assertTrue(repository.now().state.isUserFirstPick)
-    }
-
-    @Test
     fun `an unfinished draft comes back when a new one was started by mistake`() = runTest {
         val repository = open().apply {
-            startDraft()
-            changePlan { it.copy(seat = 1, isFirstPick = false) }
+            startDraft(epic)
             put(Ban(true, 0), miya)
-            startDraft()
+            startDraft(DraftPlan(party = Party.SQUAD).again())
         }
         assertTrue(repository.now().state.isEmpty)
-        repository.undo()
-        assertEquals(listOf(miya), repository.now().state.bans)
-        assertEquals(1 to false, repository.now().plan.let { it.seat to it.isFirstPick })
+        open().apply { undo() }.now().let {
+            assertEquals(listOf(miya), it.state.bans)
+            assertEquals(epic, it.plan)
+            assertEquals(3, it.state.banCountPerSide)
+        }
     }
 
     @Test
     fun `a finished draft is over when the next one begins`() = runTest {
         val repository = open().apply {
-            startDraft()
+            startDraft(DraftPlan())
             step { it.copy(bansClosed = true) }
             put(Pick(true, 0), ling)
             step { state -> state.pass(state.waves().flatten()) }
             assertTrue(now().state.isComplete)
-            startDraft()
+            startDraft(DraftPlan())
         }
         assertFalse(repository.now().canUndo)
     }
@@ -115,13 +107,13 @@ class DraftStorageTest {
     @Test
     fun `the first draft has the rank whose figures the player looks at`() = runTest {
         prefs.saveStatsScope(StatsScope(RankTier.EPIC))
-        assertEquals("Epic", open().apply { startDraft() }.now().plan.rank)
+        assertEquals("Epic", open().now().plan.rank)
     }
 
     @Test
     fun `glory drafts like mythic`() = runTest {
         prefs.saveStatsScope(StatsScope(RankTier.GLORY))
-        assertEquals(DraftPlan("Mythic"), open().apply { startDraft() }.now().plan)
+        assertEquals(DraftPlan("Mythic"), open().now().plan)
     }
 
     @Test
@@ -133,7 +125,7 @@ class DraftStorageTest {
             "allyBans":[${hero(5, "Eudora")},null,${hero(6, "Tigreal")},null,null],"enemyBans":[null,${hero(5, "Eudora")},${hero(7, "Akai")},null,null]}"""
         )
         val (plan, state, canUndo) = open().now()
-        assertEquals(DraftPlan("Epic", 2, false, HeroLane.JUNGLE, 3), plan)
+        assertEquals(DraftPlan("Epic", isFirstPick = false, seats = setOf(2), lanes = setOf(HeroLane.JUNGLE)), plan)
         // Both teams had banned Eudora.
         assertEquals(listOf("Eudora", null, "Tigreal", null, null), state.allyBans.map { it?.name })
         assertEquals(listOf(null, "Eudora", "Akai", null, null), state.enemyBans.map { it?.name })
@@ -155,7 +147,7 @@ class DraftStorageTest {
         )
         val repository = open()
         val (plan, state, canUndo) = repository.now()
-        assertEquals(DraftPlan("Epic"), plan, "nobody knows which of the two places and lanes was the player's")
+        assertEquals(DraftPlan("Epic", Party.DUO, seats = setOf(0, 3), lanes = setOf(HeroLane.JUNGLE, HeroLane.ROAM)), plan)
         assertEquals(listOf("Miya", "Eudora", "Tigreal", null, null), state.allyBans.map { it?.name })
         assertEquals(listOf("Akai", "Franco", "Ling", null, null), state.enemyBans.map { it?.name })
         assertFalse(state.isBanPhase)
@@ -163,6 +155,21 @@ class DraftStorageTest {
         repository.undo()
         assertTrue(repository.now().state.isBanPhase)
         assertEquals(listOf("Akai", "Franco", null, null, null), repository.now().state.enemyBans.map { it?.name })
+    }
+
+    @Test
+    fun `a draft that version 1 3 saved still opens and can be taken back`() = runTest {
+        val miya = """{"id":1,"name":"Miya","lanes":["GOLD_LANE"]}"""
+        prefs.saveLastDraft(
+            """{"rank":"Legend","picks":[],"isFirstPick":true,"lanes":["ROAM"],"banCount":4,"ally":[null,null,null,null,null],"enemy":[null,null,null,null,null],
+            "allyBans":[null,null,null,null,null],"enemyBans":[null,null,null,null,null],"earlier":[$miya],
+            "steps":[{"picks":[0,0,0,0,0,0,0,0,0,0],"bans":[1,0,0,0,0,0,0,0,0,0],"own":[2],"isFirstPick":false}]}"""
+        )
+        val repository = open()
+        assertEquals(DraftPlan("Legend", lanes = setOf(HeroLane.ROAM)), repository.now().plan)
+        repository.undo()
+        assertEquals(DraftPlan("Legend", isFirstPick = false, seats = setOf(1), lanes = setOf(HeroLane.ROAM)), repository.now().plan)
+        assertEquals("Miya", repository.now().state.allyBans[0]?.name)
     }
 
     @Test

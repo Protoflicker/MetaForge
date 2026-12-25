@@ -6,6 +6,7 @@ import com.example.metaforge.domain.model.DraftPlace.Ban
 import com.example.metaforge.domain.model.DraftPlace.Pick
 import com.example.metaforge.domain.model.DraftPlan
 import com.example.metaforge.domain.model.HeroLane
+import com.example.metaforge.domain.model.Party
 import com.example.metaforge.draftRepository
 import com.example.metaforge.metaHero
 import com.example.metaforge.metaJson
@@ -53,6 +54,8 @@ class DraftFlowTest {
     private fun DraftViewModel.hero(id: Int) = ready.heroes.getValue(id)
     /** Taps every hero and confirms it. */
     private fun DraftViewModel.enter(vararg ids: Int) = ids.forEach { tap(hero(it)); confirm() }
+    private fun DraftViewModel.say(change: (DraftPlan) -> DraftPlan) = changePlan(change)
+    private suspend fun fresh() = draftRepository(store).startDraft(DraftPlan()).let { open() }
     private fun DraftViewModel.toPicks() { while (ready.way == Way.TO_PICKS) goOn() }
     private val DraftUiState.Ready.allies get() = board.allySlots.map { it?.id }
     private val DraftUiState.Ready.enemies get() = board.enemySlots.map { it?.id }
@@ -68,7 +71,7 @@ class DraftFlowTest {
     @Test
     fun `a whole draft in every rank and all the way back`() = runTest {
         for (rank in DraftPlan.Ranks) for (isFirst in listOf(true, false)) {
-            val draft = open().apply { startNew(); sayRank(rank); sayFirst(isFirst) }
+            val draft = fresh().apply { say { it.withRank(rank).copy(isFirstPick = isFirst) } }
             val start = draft.ready
             val perTeam = DraftPlan.bansIn(rank)
             val said = mutableListOf(start.phase to start.whose)
@@ -166,15 +169,15 @@ class DraftFlowTest {
 
     @Test
     fun `the preview has its reason`() = runTest {
-        val draft = open().apply { toPicks(); sayFirst(false); enter(1); tap(hero(2)) }
+        val draft = open().apply { toPicks(); say { it.copy(isFirstPick = false) }; enter(1); tap(hero(2)) }
         assertEquals("Strong against Hero 1", draft.ready.preview?.reason)
         assertEquals(2, draft.ready.listed.first().id)
     }
 
     @Test
     fun `the own lane counts for the own card only`() = runTest {
-        val draft = open().apply { toPicks(); saySeat(1); sayLane(HeroLane.ROAM) }
-        assertFalse(HeroLane.ROAM in draft.ready.listed.first().lanes)
+        val draft = open().apply { toPicks(); say { it.withSeat(1).withLane(HeroLane.ROAM) } }
+        assertTrue(draft.ready.listed.take(5).none { HeroLane.ROAM in it.lanes }, "team-mates leave it to the player")
         draft.enter(1, 5, 6)
         assertEquals("Your pick" to Pick(true, 1), draft.ready.whose to draft.ready.target)
         assertTrue(draft.ready.listed.take(3).all { HeroLane.ROAM in it.lanes })
@@ -182,13 +185,30 @@ class DraftFlowTest {
 
     @Test
     fun `the own pick comes before a team-mate's and both are lit`() = runTest {
-        val draft = open().apply { saySeat(2); toPicks(); enter(1, 2, 3) }
+        val draft = open().apply { say { it.withSeat(2) }; toPicks(); enter(1, 2, 3) }
         assertEquals(Pick(true, 2), draft.ready.target)
         assertEquals(setOf(Pick(true, 1), Pick(true, 2)), draft.ready.lit)
         draft.enter(4)
         assertEquals("Player 2", draft.ready.whose)
-        draft.saySeat(null)
-        assertNull(draft.ready.plan.seat)
+        draft.say { it.withSeat(2) }
+        assertEquals(emptySet(), draft.ready.plan.seats)
+    }
+
+    @Test
+    fun `friends have several places and share their lanes`() = runTest {
+        val draft = open().apply { say { it.withParty(Party.DUO).withSeat(1).withSeat(2).withLane(HeroLane.ROAM).withLane(HeroLane.MID_LANE) }; toPicks(); enter(1, 3, 4) }
+        assertEquals(setOf(HeroLane.ROAM, HeroLane.MID_LANE), draft.ready.listed.take(6).flatMap { it.lanes }.toSet())
+        draft.enter(7)
+        assertEquals("Your pick" to Pick(true, 2), draft.ready.whose to draft.ready.target)
+        assertTrue(draft.ready.listed.take(3).all { it.lanes == listOf(HeroLane.MID_LANE) }, "hero 7 roams, so the middle is left")
+    }
+
+    @Test
+    fun `a squad fills every lane once and no card stands out`() = runTest {
+        val draft = open().apply { say { it.withParty(Party.SQUAD) }; toPicks() }
+        assertEquals("Player 1", draft.ready.whose)
+        draft.enter(1, 3, 4)
+        assertTrue(draft.ready.listed.take(6).none { HeroLane.EXP_LANE in it.lanes })
     }
 
     // ─── In any order ────────────────────────────────────────────────────────
@@ -299,26 +319,17 @@ class DraftFlowTest {
 
     @Test
     fun `leaving the app loses nothing`() = runTest {
-        open().apply { sayRank("Epic"); saySeat(1); sayLane(HeroLane.MID_LANE); enter(1, 2); toPicks(); enter(3); goOn() }
+        open().apply { say { it.withRank("Epic").withSeat(1).withLane(HeroLane.MID_LANE) }; enter(1, 2); toPicks(); enter(3); goOn() }
         val back = open()
-        assertEquals(DraftPlan("Epic", seat = 1, lane = HeroLane.MID_LANE), back.ready.plan)
+        assertEquals(DraftPlan("Epic", seats = setOf(1), lanes = setOf(HeroLane.MID_LANE)), back.ready.plan)
         assertEquals(listOf(1, 2), back.ready.board.bans.map { it.id })
         repeat(5) { back.undo() }
         assertEquals("First Ban Phase" to false, back.ready.phase to back.ready.canUndo)
     }
 
     @Test
-    fun `a new draft keeps rank and lane`() = runTest {
-        val draft = open().apply { sayRank("Epic"); sayLane(HeroLane.ROAM); saySeat(0); toPicks(); enter(*(1..10).toList().toIntArray()) }
-        assertTrue(draft.ready.isOver)
-        draft.startNew()
-        assertTrue(draft.ready.board.isEmpty)
-        assertEquals(DraftPlan("Epic", lane = HeroLane.ROAM), draft.ready.plan)
-    }
-
-    @Test
     fun `changing the rank keeps the board`() = runTest {
-        val draft = open().apply { enter(1); sayRank("Epic") }
+        val draft = open().apply { enter(1); say { it.withRank("Epic") } }
         assertEquals("Enemy ban 1 of 3", draft.ready.whose)
         assertEquals(listOf(1), draft.ready.board.bans.map { it.id })
     }

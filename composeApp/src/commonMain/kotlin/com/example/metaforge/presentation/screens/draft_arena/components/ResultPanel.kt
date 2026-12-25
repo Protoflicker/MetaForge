@@ -59,7 +59,7 @@ private fun HeroLine(hero: HeroMetaEntry, title: String, onClick: () -> Unit, is
     ) {
         // The words decide how high the line is, not the picture.
         Box(Modifier.width(62.dp).fillMaxHeight()) {
-            HeroCut(hero.portraitUrl, hero.name, Modifier.matchParentSize(), edge = if (isThreat) MFColors.Red else MFColors.Blue)
+            HeroCut(hero.portraitUrl, hero.name, Modifier.matchParentSize(), edge = if (isThreat) MFColors.Red else MFColors.tier(hero.tier))
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MFType.head(21.sp.capped(1.3f)), color = MFColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
