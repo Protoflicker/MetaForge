@@ -18,7 +18,7 @@ plugins {
 }
 
 // The version of the Android and the Windows app
-val appVersion = "1.3.0"
+val appVersion = "1.4.0"
 
 // Load local.properties for API keys
 val localProperties = Properties().apply {
@@ -162,7 +162,7 @@ android {
         applicationId = "com.example.metaforge"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
+        versionCode = 5
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
