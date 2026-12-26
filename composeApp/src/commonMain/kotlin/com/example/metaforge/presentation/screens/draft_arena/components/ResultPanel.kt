@@ -42,7 +42,7 @@ fun ResultPanel(result: DraftResult?, onHero: (Int) -> Unit, modifier: Modifier 
         items(result.own, key = { it.hero.id }) { verdict ->
             HeroLine(verdict.hero, verdict.hero.name, { onHero(verdict.hero.id) }) {
                 val style = MFType.text(14.5.sp.capped(1.3f))
-                if (verdict.beats.isEmpty() && verdict.losesTo.isEmpty()) Text("Nothing special against these heroes.", style = style, color = MFColors.Dim)
+                if (verdict.beats.isEmpty() && verdict.losesTo.isEmpty()) Text("No strong or weak match-up here.", style = style, color = MFColors.Dim)
                 if (verdict.beats.isNotEmpty()) Text("Strong against ${verdict.beats.map { it.name }.listed()}", style = style, color = MFColors.Text)
                 if (verdict.losesTo.isNotEmpty()) Text("Weak against ${verdict.losesTo.map { it.name }.listed()}", style = style, color = MFColors.RedText)
             }

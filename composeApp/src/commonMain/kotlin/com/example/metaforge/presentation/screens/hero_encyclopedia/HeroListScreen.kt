@@ -85,7 +85,7 @@ fun HeroListScreen(
     val search = rememberHeroSearch(viewModel::search)
 
     fun meant() = (uiState as? TierListUiState.Ready)?.let { it.found.meantBy(it.query) }
-    // On a computer one just types.
+    // On a computer you can type without tapping the field.
     OnStroke { stroke ->
         when (stroke) {
             is Stroke.Letter -> (uiState is TierListUiState.Ready && (search.isOpen || stroke.letter != ' ')).also { if (it) search.add(stroke.letter) }

@@ -42,13 +42,13 @@ import com.example.metaforge.ui.theme.capped
  */
 object BladeScale {
     /**
-     * Width of the zones. SS really is 5 % of all heroes and could not hold its own letters, so
+     * Width of the zones. SS is 5 % of all heroes and could not hold its own letters, so
      * the zones are drawn a little more even than they are.
      */
     val widths = mapOf(
         HeroTier.SS to 0.10f, HeroTier.S to 0.125f, HeroTier.A to 0.19f, HeroTier.B to 0.225f, HeroTier.C to 0.215f, HeroTier.D to 0.145f
     )
-    /** Where the tiers really end among all heroes, best first. */
+    /** Where the tiers end among all heroes, best first. */
     private val shares = mapOf(
         HeroTier.SS to 0.05f, HeroTier.S to 0.10f, HeroTier.A to 0.20f, HeroTier.B to 0.25f, HeroTier.C to 0.25f, HeroTier.D to 0.15f
     )

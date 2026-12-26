@@ -7,7 +7,7 @@ import kotlinx.datetime.toLocalDateTime
 
 /**
  * Formats the "last successful online fetch" epoch-millis into a short label.
- * Returns "—" while a brand-new install is still waiting on its first sync.
+ * Returns "—" while a new install waits for its first sync.
  *
  * Example: 1748602800000 → "30 May 2026"
  */

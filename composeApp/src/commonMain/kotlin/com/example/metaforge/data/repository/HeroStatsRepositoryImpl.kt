@@ -94,13 +94,13 @@ class HeroStatsRepositoryImpl(
     private suspend fun download(scope: StatsScope): RankTable {
         val rows = api.fetchHeroesRank(scope.rank.apiName, scope.period.days).data?.records.orEmpty()
             .mapNotNull { it.data?.toRow() }
-        if (rows.isEmpty()) throw StatisticsUnavailable("The statistics service has no figures for ${scope.rank.label} right now.")
+        if (rows.isEmpty()) throw StatisticsUnavailable("The statistics service has no figures for ${scope.rank.label}. Try again later.")
         return RankTable(now(), rows).also { prefs.saveRankTable(scope, json.encodeToString(RankTable.serializer(), it)) }
     }
 
     private fun MlbbRankResponse.single(): RankRecordData =
         data?.records.orEmpty().firstNotNullOfOrNull { it.data }
-            ?: throw StatisticsUnavailable("The statistics service has no figures for this hero right now.")
+            ?: throw StatisticsUnavailable("The statistics service has no figures for this hero. Try again later.")
 
     private fun RankRecordData.toRow(): RankRow? {
         return RankRow(

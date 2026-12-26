@@ -104,7 +104,7 @@ private fun OfflineStrip(onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "You're offline. The draft works all the same, with figures from ${formatLastFetched(from)}.",
+            "You're offline. The draft uses figures from ${formatLastFetched(from)}.",
             style = MFType.text(14.sp), color = MFColors.Text, modifier = Modifier.weight(1f).padding(vertical = 8.dp)
         )
         Tool(Signs.Close, "Hide this message", onDismiss, color = MFColors.Dim)

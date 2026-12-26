@@ -41,7 +41,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class HeroInfoViewModelTest {
 
-    /** Answers after [delayMs], or not at all while [problem] is set. */
+    /** Answers after [delayMs], or fails while [problem] is set. */
     private class FakeStats : HeroStatsRepository {
         var delayMs = 0L
         var problem: Exception? = null

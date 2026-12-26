@@ -16,7 +16,7 @@ import androidx.compose.ui.semantics.Role
 
 /**
  * Umpan-balik sentuhan (gesture) yang halus: composable sedikit mengecil saat
- * ditekan, lalu kembali dengan animasi pegas. Murni visual — tidak mengubah
+ * ditekan, lalu kembali dengan animasi pegas. Efek visual saja, tidak mengubah
  * logika apa pun. Pakai sebagai pengganti Modifier.clickable { } pada kartu,
  * chip, dan tombol.
  */

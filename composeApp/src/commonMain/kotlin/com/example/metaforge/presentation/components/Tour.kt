@@ -47,20 +47,20 @@ class TourStop(val spot: Spot, val title: String, val text: String)
 /** One part for each screen that has something to explain. It comes when the screen opens for the first time. */
 enum class TourPart(val stops: List<TourStop>) {
     HOME(listOf(
-        TourStop(Spot.NEW_DRAFT, "Start here", "Press this when the draft in your game begins. MetaForge tells you whom to ban and pick."),
-        TourStop(Spot.LANES, "Strong right now", "The best hero of every lane. Tap one to see its best and its worst match-ups."),
-        TourStop(Spot.HEROES, "Every hero", "The whole list, sorted by strength.")
+        TourStop(Spot.NEW_DRAFT, "Start here", "Press this when your draft begins. MetaForge suggests bans and picks."),
+        TourStop(Spot.LANES, "Strongest heroes", "One for each lane. Tap a hero to see its match-ups."),
+        TourStop(Spot.HEROES, "All heroes", "The list, sorted by strength.")
     )),
     SETUP(listOf(
         TourStop(Spot.MATCH, "Same as in your game", "Set your rank, how many of you play together and which team picks first."),
-        TourStop(Spot.OWN_PICK, "Which one is you", "Count from the top of your team in the game. Suggestions are made for this place.")
+        TourStop(Spot.OWN_PICK, "Your place in the team", "Count from the top of your team in the game. MetaForge suggests heroes for this place.")
     )),
     DRAFT(listOf(
-        TourStop(Spot.NEXT_PLACE, "Follow your game", "The bright place is the one to fill next, first the bans and then the picks."),
-        TourStop(Spot.FIRST_HERO, "Tap a hero", "The stars are the best ones for this place. You can also search by name."),
-        TourStop(Spot.CONFIRM, "Lock it in", "This puts the hero in its place. If you missed a ban or a pick, go on with the button beside it."),
-        TourStop(Spot.ENEMY, "Enter the enemy too", "Every hero they take changes what is suggested to you."),
-        TourStop(Spot.SETUP, "Something wrong?", "Rank, side, your pick and your lane can be changed here at any time.")
+        TourStop(Spot.NEXT_PLACE, "Follow your game", "Fill the bright place next. The bans come first, then the picks."),
+        TourStop(Spot.FIRST_HERO, "Tap a hero", "Heroes with a star fit this place best. You can search by name too."),
+        TourStop(Spot.CONFIRM, "Lock it in", "This puts the hero in its place. The button beside it skips a ban or a pick you missed."),
+        TourStop(Spot.ENEMY, "Enter their picks too", "MetaForge then suggests heroes that beat them."),
+        TourStop(Spot.SETUP, "Change the setup", "Your rank, team, pick and lane are in here.")
     ))
 }
 

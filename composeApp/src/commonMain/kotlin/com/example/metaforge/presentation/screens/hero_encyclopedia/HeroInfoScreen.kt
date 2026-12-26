@@ -216,7 +216,7 @@ private fun About(state: HeroInfoUiState, hero: HeroMetaEntry, onRank: (RankTier
             Blade(26.dp, letters = 17.sp, marker = BladeScale.position(state.place, state.total))
             Spacer(Modifier.height(5.dp))
             Text("${ordinal(state.place + 1)} strongest of ${state.total} heroes in ${state.scope.words}", style = MFType.text(14.sp), color = MFColors.Dim)
-        } else Text("Nobody has figures for this hero in ${state.scope.words} yet.", style = MFType.text(15.sp), color = MFColors.Dim)
+        } else Text("No figures for this hero in ${state.scope.words} yet.", style = MFType.text(15.sp), color = MFColors.Dim)
 
         Spacer(Modifier.height(20.dp))
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -240,7 +240,7 @@ private fun About(state: HeroInfoUiState, hero: HeroMetaEntry, onRank: (RankTier
         val relations = state.relations
         // The numbers are explained once, where they first appear.
         val isMeasured = listOfNotNull(relations?.beats, relations?.losesTo, relations?.worksWith).any { list -> list.any { it.gain != null } }
-        Others("Strong against", relations?.beats, onHero, if (isMeasured) "The number says how many more of 100 matches it wins than usual." else null)
+        Others("Strong against", relations?.beats, onHero, if (isMeasured) "The number shows how many more of 100 matches it wins." else null)
         Others("Weak against", relations?.losesTo, onHero)
         Others("Works well with", relations?.worksWith, onHero)
         Spacer(Modifier.height(26.dp))

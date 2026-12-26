@@ -53,11 +53,11 @@ fun SettingsScreen(onShowTour: () -> Unit, viewModel: SettingsViewModel = koinVi
                 Segments(listOf("Dark", "Light"), if (state.isDark) 0 else 1, { viewModel.setDark(it == 0) })
             }
             Part("Tour") {
-                Words("A few words about the most important buttons, right where they are.")
+                Words("Points out the main buttons.")
                 CommonButton("Show the tour again", { viewModel.showTour(onShowTour) }, Modifier.fillMaxWidth())
             }
             Part("Figures") {
-                Words("Updated ${formatLastFetchedTime(state.updatedAt)}. They are kept here, so MetaForge works without a connection too.")
+                Words("Updated ${formatLastFetchedTime(state.updatedAt)}. MetaForge keeps them on this device, so it works offline.")
                 CommonButton(if (state.isUpdating) "Updating" else "Update now", viewModel::updateNow, Modifier.fillMaxWidth(), enabled = !state.isUpdating)
                 if (state.isUpdating) Heat(Modifier.fillMaxWidth().height(4.dp))
                 state.message?.let { Words(it) }

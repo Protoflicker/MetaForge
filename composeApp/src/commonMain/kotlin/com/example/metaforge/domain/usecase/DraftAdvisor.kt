@@ -87,7 +87,7 @@ class DraftAdvisor(private val heroes: List<HeroMetaEntry>, private val rank: St
         val free = heroes.filter { it.id !in taken }
         val (fitting, others) = free.partition { hero -> hero.lanes.any { it in wanted } }
         fun List<HeroMetaEntry>.ranked() = map { it to judge(it, view, lanes, isAlly = true).first }.sortedByDescending { it.second }.map { it.first }
-        // Heroes for other lanes come after all that fit.
+        // Heroes for other lanes come after those that fit.
         return fitting.ranked() + others.ranked()
     }
 

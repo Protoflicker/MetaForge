@@ -18,7 +18,7 @@ plugins {
 }
 
 // The version of the Android and the Windows app
-val appVersion = "1.4.0"
+val appVersion = "1.4.1"
 
 // Load local.properties for API keys
 val localProperties = Properties().apply {
@@ -121,7 +121,7 @@ kotlin {
             implementation(libs.datastore.preferences.android)
         }
 
-        // Compose UI (instrumented) tests — run on device/emulator
+        // Compose UI (instrumented) tests, for a device or emulator
         androidInstrumentedTest.dependencies {
             implementation(libs.compose.ui.test.junit4)
             implementation(libs.test.ext.junit)
@@ -162,7 +162,7 @@ android {
         applicationId = "com.example.metaforge"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
+        versionCode = 6
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
@@ -183,8 +183,8 @@ android {
     // ── Release signing ──────────────────────────────────────────────────────
     // Reads keystore from local.properties (or env vars) so credentials stay
     // out of git. If no METAFORGE_STORE_FILE is configured, release builds fall
-    // back to the debug signing config — fine for CI/contributors who only run
-    // `assembleDebug`. To produce a *real* signed release APK:
+    // back to the debug signing config, which is enough for CI and for anyone who
+    // only runs `assembleDebug`. To sign a release APK:
     //   1) keytool -genkey -v -keystore metaforge-release.jks -keyalg RSA \
     //        -keysize 2048 -validity 10000 -alias metaforge
     //   2) In local.properties add:
@@ -334,21 +334,21 @@ tasks.register<JacocoReport>("jacocoTestReport") {
         csv.required.set(false)
     }
 
-    // Include-only strategy — we count just the packages we actually unit-test.
+    // Only the packages that have unit tests are counted.
     // Single-segment `**/foo/**` patterns are honoured reliably by Gradle's
-    // Ant glob; multi-segment ones (`**/a/b/c/**`) silently no-op, so we stick
-    // to the leaf folder name and prune internal noise via excludes below.
+    // Ant glob, multi-segment ones (`**/a/b/c/**`) match nothing. The patterns name
+    // the last folder, and the excludes below take out the rest.
     val includePatterns = listOf(
         "**/draft_arena/**",       // DraftViewModel, DraftUiState (Screen excluded)
         "**/home/**",              // HomeViewModel
         "**/hero_encyclopedia/**", // TierListViewModel
         "**/heroselect/**",        // HeroInfoViewModel
-        "**/local/**",             // data.local — HeroMetaRepository, HeroMetaService, DraftPreferences
-        "**/repository/**",        // data.repository — DraftRepositoryImpl, HeroStatsRepositoryImpl, HeroSync
-        "**/api/**",               // data.remote.api — MLBBApiService
-        "**/model/**",             // domain.model — DraftState, DraftPlan etc.
-        "**/usecase/**",           // domain.usecase — DraftAdvisor
-        "**/util/**"               // core.util — NameSearch, LastFetchFormatter, Numbers, Pictures
+        "**/local/**",             // data.local: HeroMetaRepository, HeroMetaService, DraftPreferences
+        "**/repository/**",        // data.repository: DraftRepositoryImpl, HeroStatsRepositoryImpl, HeroSync
+        "**/api/**",               // data.remote.api: MLBBApiService
+        "**/model/**",             // domain.model: DraftState, DraftPlan etc.
+        "**/usecase/**",           // domain.usecase: DraftAdvisor
+        "**/util/**"               // core.util: NameSearch, LastFetchFormatter, Numbers, Pictures
     )
 
     val excludePatterns = listOf(
@@ -360,7 +360,7 @@ tasks.register<JacocoReport>("jacocoTestReport") {
         // Needs a SQL driver, or is written by a compiler plugin
         "**/MetaForgeDatabase*", "**/HeroEntity*", "**/HeroQueries*", "**/*\$serializer*",
         "**/ThemePreferences*", "**/DataStoreFactory*",
-        // domain.model trivial data carriers — kept untested by design
+        // domain.model classes that only hold data
         "**/Hero.class", "**/Hero$*",
         "**/HeroRecommendation*", "**/SynergyResult*",
         // Legacy NoteAI scaffolding (lives in the same packages)
@@ -384,8 +384,8 @@ tasks.register<JacocoReport>("jacocoTestReport") {
         "src/commonMain/kotlin",
         "src/androidMain/kotlin"
     ))
-    // Pass trees directly — wrapping with files(...) discards the per-tree
-    // exclude filters and silently includes everything we tried to skip.
+    // Pass the trees themselves. files(...) around them drops their exclude
+    // filters and counts the classes they leave out.
     classDirectories.setFrom(kotlinDebugTree, javaDebugTree)
     executionData.setFrom(fileTree(layout.buildDirectory.get()) {
         include(
